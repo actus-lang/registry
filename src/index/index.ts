@@ -1,3 +1,5 @@
+export { archiveKey } from "./archive-key.js";
+export type { ArchiveCoordinates } from "./archive-key.js";
 export { parseRegistryConfig } from "./config.js";
 export type { RegistryConfig } from "./config.js";
 export { parseIndexFile } from "./file.js";
