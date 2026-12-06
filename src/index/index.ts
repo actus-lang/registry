@@ -1,0 +1,16 @@
+export { parseRegistryConfig } from "./config.js";
+export type { RegistryConfig } from "./config.js";
+export { parseIndexFile } from "./file.js";
+export type { IndexFileLine } from "./file.js";
+export { parseIndexLine } from "./line.js";
+export type { IndexDependency, IndexLine } from "./line.js";
+export { parseOwnersFile } from "./owners.js";
+export {
+  isChecksum,
+  isNumericId,
+  isOwnerName,
+  isPackageName,
+  isVersion,
+  parseRepositoryUrl,
+} from "./syntax.js";
+export type { RepositoryAddress } from "./syntax.js";
