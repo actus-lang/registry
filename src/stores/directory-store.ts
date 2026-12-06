@@ -1,8 +1,7 @@
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { storeKeySegments } from "./key.js";
 import { ArchiveExistsError, type Store } from "./store.js";
-
-const SAFE_SEGMENT = /^[A-Za-z0-9._-]+$/;
 
 function isMissingFile(error: unknown): boolean {
   return error instanceof Error && "code" in error && error.code === "ENOENT";
@@ -50,11 +49,8 @@ export class DirectoryStore implements Store {
     return path;
   }
 
-  /** A key may not leave the root: every segment is plain and is not `.` or `..`. */
+  /** A key may not leave the root (see `storeKeySegments`). */
   private pathOf(key: string): string {
-    const segments = key.split("/");
-    const plain = segments.every((segment) => SAFE_SEGMENT.test(segment) && segment !== "." && segment !== "..");
-    if (!plain) throw new Error(`invalid store key "${key}"`);
-    return join(this.root, ...segments);
+    return join(this.root, ...storeKeySegments(key));
   }
 }
