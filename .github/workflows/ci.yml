@@ -1,0 +1,35 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install
+        run: npm ci
+      - name: Check
+        run: npm run check
+      - name: Bundle the actions
+        run: npm run bundle
+      - name: The committed dist must equal the source
+        run: |
+          git diff --exit-code -- actions/
+          untracked="$(git ls-files --others --exclude-standard -- actions/)"
+          if [ -n "$untracked" ]; then
+            echo "dist files that are not committed:"
+            echo "$untracked"
+            exit 1
+          fi
