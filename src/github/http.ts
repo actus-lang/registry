@@ -72,14 +72,19 @@ export class HttpGitHubDirectory implements GitHubDirectory {
   }
 
   private headers(): Record<string, string> {
-    const headers: Record<string, string> = {
-      Accept: "application/vnd.github+json",
-      "X-GitHub-Api-Version": "2022-11-28",
-      "User-Agent": "actus-registry",
-    };
-    if (this.options.token !== undefined) headers["Authorization"] = `Bearer ${this.options.token}`;
-    return headers;
+    return githubHeaders(this.options.token);
   }
+}
+
+/** The headers of every call to the GitHub REST API; the token is optional. */
+export function githubHeaders(token?: string): Record<string, string> {
+  const headers: Record<string, string> = {
+    Accept: "application/vnd.github+json",
+    "X-GitHub-Api-Version": "2022-11-28",
+    "User-Agent": "actus-registry",
+  };
+  if (token !== undefined) headers["Authorization"] = `Bearer ${token}`;
+  return headers;
 }
 
 /** A tag may contain `/`, which stays a separator; every other character is encoded. */
