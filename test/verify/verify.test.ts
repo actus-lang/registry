@@ -9,7 +9,7 @@ import {
 type Scenario = { base: Files; head: Files };
 
 function faithfulRebuild(version: string, overrides: Record<string, unknown> = {}): FakeRebuilder {
-  return new FakeRebuilder({ indexLine: indexLineText(version, overrides), provenance: provenanceText(version) });
+  return new FakeRebuilder({ indexLine: indexLineText(version, overrides), provenance: provenanceText(version), archivePath: "/work/out/archive.tar" });
 }
 
 async function verify(scenario: Scenario, options: { authorId?: number; github?: MemoryGitHubDirectory; rebuilder?: FakeRebuilder; version?: string } = {}) {
@@ -119,6 +119,7 @@ describe("verifyPublication: rebuild", () => {
     const rebuilder = new FakeRebuilder({
       indexLine: indexLineText("1.0.0"),
       provenance: provenanceText("1.0.0", "libs/wire").replace('"libs/wire/v1.0.0"', '"v1.0.0"'),
+      archivePath: "/work/out/archive.tar",
     });
     const report = await verify(firstPublication(), { rebuilder });
     expect(report.findings.map((entry) => entry.field)).toEqual(["provenance.directory"]);
