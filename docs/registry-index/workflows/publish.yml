@@ -1,0 +1,108 @@
+# Template for .github/workflows/publish.yml of actus-lang/registry-index (ADR-0142 [O13], [O14]).
+#
+# Runs after a merge to main, in two jobs:
+#   rebuild  has no secrets. It builds every new version again with the pinned actus (this runs the
+#            tests of the package) and uploads the archives as a workflow artifact.
+#   upload   holds the store keys, in the protected environment registry-storage. It runs no package
+#            code and no actus. It downloads the artifact, and writes to the stores only after it has
+#            checked the sha256 of every archive against the merged index line.
+name: publish
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# One publication at a time, in the order of the merges; a run is never cancelled half way.
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+env:
+  # The registry compiler, pinned in this one place (ADR-0142 [O15]); it must be the value of
+  # "compiler" in config.json. Fill both in when the release exists.
+  ACTUS_VERSION: "0.5.0"
+  ACTUS_SHA256: "<fill in at release>"
+
+jobs:
+  rebuild:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Check out the index before the push
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.before }}
+          path: before
+          persist-credentials: false
+      - name: Check out the index after the push
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          path: after
+          persist-credentials: false
+      - name: Install the pinned actus
+        run: |
+          set -eu
+          name="actus-${ACTUS_VERSION}-x86_64-unknown-linux-gnu"
+          mkdir -p "$RUNNER_TEMP/actus-download" "$RUNNER_TEMP/actus"
+          cd "$RUNNER_TEMP/actus-download"
+          curl --fail --silent --show-error --location --output "$name.tar.xz" \
+            "https://github.com/actus-lang/actus/releases/download/v${ACTUS_VERSION}/$name.tar.xz"
+          echo "${ACTUS_SHA256}  $name.tar.xz" | sha256sum -c -
+          tar -xJf "$name.tar.xz" -C "$RUNNER_TEMP/actus"
+      # Replace <REGISTRY_SHA> with the full commit id of a tagged release of actus-lang/registry.
+      - name: Rebuild the new versions
+        uses: actus-lang/registry/actions/rebuild@<REGISTRY_SHA>
+        with:
+          before: before
+          after: after
+          actus: ${{ runner.temp }}/actus/actus-${{ env.ACTUS_VERSION }}-x86_64-unknown-linux-gnu/bin/actus
+          out: ${{ runner.temp }}/archives
+      - name: Keep the archives for the upload job
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: archives
+          path: ${{ runner.temp }}/archives
+          if-no-files-found: error
+          retention-days: 1
+
+  upload:
+    needs: rebuild
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    # The environment holds the store keys. Its protection rules are set in the repository settings.
+    environment: registry-storage
+    steps:
+      # Data only: the two checkouts are read, nothing in them is run.
+      - name: Check out the index before the push
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.before }}
+          path: before
+          persist-credentials: false
+      - name: Check out the index after the push
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          path: after
+          persist-credentials: false
+      - name: Download the archives
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: archives
+          path: ${{ runner.temp }}/archives
+      # Replace <REGISTRY_SHA> with the same commit id as in the rebuild job. One pair of secrets
+      # for each store of stores.json: REGISTRY_STORE_<NAME>_ACCESS_KEY_ID and _SECRET_ACCESS_KEY,
+      # with the store name in capital letters and hyphens as underscores.
+      - name: Upload to the stores
+        uses: actus-lang/registry/actions/upload@<REGISTRY_SHA>
+        with:
+          before: before
+          after: after
+          archives: ${{ runner.temp }}/archives
+        env:
+          REGISTRY_STORE_R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          REGISTRY_STORE_R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}

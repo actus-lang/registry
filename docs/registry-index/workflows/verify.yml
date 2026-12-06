@@ -1,0 +1,67 @@
+# Template for .github/workflows/verify.yml of actus-lang/registry-index (ADR-0142 [O10], [O11]).
+#
+# Checks a publication pull request. It has no secrets and may only read the repository.
+# It never uses pull_request_target: the pull request cannot change what runs here, because the
+# workflow file of the base branch is the one that runs, and the pull request is only data.
+# The one thing from the pull request that runs is the test suite of the package, inside
+# `actus publish`, in this job without secrets.
+name: verify
+
+on:
+  pull_request:
+    branches: [main]
+  # The merge queue runs the same check on the queue's commit. The event has no pull request, so the
+  # action takes the number from the queue branch (gh-readonly-queue/<base>/pr-<n>-<sha>) and asks
+  # the API for the author of that pull request.
+  merge_group:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+env:
+  # The registry compiler, pinned in this one place (ADR-0142 [O15]); it must be the value of
+  # "compiler" in config.json. Fill both in when the release exists.
+  ACTUS_VERSION: "0.5.0"
+  ACTUS_SHA256: "<fill in at release>"
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      # The base and the pull request are checked out as data into two directories. Nothing in
+      # either of them is run, and no credential is left in their git configuration.
+      - name: Check out the base
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          path: base
+          persist-credentials: false
+      - name: Check out the pull request merged into the base (the queue commit in the merge queue)
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          path: head
+          persist-credentials: false
+      - name: Install the pinned actus
+        run: |
+          set -eu
+          name="actus-${ACTUS_VERSION}-x86_64-unknown-linux-gnu"
+          mkdir -p "$RUNNER_TEMP/actus-download" "$RUNNER_TEMP/actus"
+          cd "$RUNNER_TEMP/actus-download"
+          curl --fail --silent --show-error --location --output "$name.tar.xz" \
+            "https://github.com/actus-lang/actus/releases/download/v${ACTUS_VERSION}/$name.tar.xz"
+          echo "${ACTUS_SHA256}  $name.tar.xz" | sha256sum -c -
+          tar -xJf "$name.tar.xz" -C "$RUNNER_TEMP/actus"
+      # Replace <REGISTRY_SHA> with the full commit id of a tagged release of actus-lang/registry.
+      - name: Verify the publication
+        uses: actus-lang/registry/actions/verify@<REGISTRY_SHA>
+        with:
+          base: base
+          head: head
+          actus: ${{ runner.temp }}/actus/actus-${{ env.ACTUS_VERSION }}-x86_64-unknown-linux-gnu/bin/actus
+          github-token: ${{ github.token }}

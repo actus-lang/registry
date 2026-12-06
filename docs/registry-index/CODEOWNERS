@@ -1,0 +1,4 @@
+# Template for .github/CODEOWNERS of actus-lang/registry-index (ADR-0142 [O16]).
+# In phase 1 a maintainer approves every publication. Branch protection requires a review
+# from a code owner, so this one line is the rule. Create the team before the file is merged.
+* @actus-lang/registry-maintainers

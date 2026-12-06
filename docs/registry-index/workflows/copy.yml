@@ -1,0 +1,46 @@
+# Template for .github/workflows/copy.yml of actus-lang/registry-index (ADR-0142 [O14]).
+#
+# Run by hand to fill a store from another one: every archive the index names, when the target
+# lacks it, with its sha256 checked against the index line. It runs only on main, in the protected
+# environment registry-storage, and runs no package code and no actus.
+name: copy
+
+on:
+  workflow_dispatch:
+    inputs:
+      source:
+        description: Name of the store to read from (a name in stores.json).
+        required: true
+        type: string
+      target:
+        description: Name of the store to write to (a name in stores.json).
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  copy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    environment: registry-storage
+    steps:
+      - name: Check out the index
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: main
+          path: index
+          persist-credentials: false
+      # Replace <REGISTRY_SHA> with the full commit id of a tagged release of actus-lang/registry.
+      # Add one pair of secrets for each store that can be a source or a target.
+      - name: Copy the archives
+        uses: actus-lang/registry/actions/copy@<REGISTRY_SHA>
+        with:
+          index: index
+          source: ${{ inputs.source }}
+          target: ${{ inputs.target }}
+        env:
+          REGISTRY_STORE_R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          REGISTRY_STORE_R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}

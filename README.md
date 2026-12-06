@@ -15,8 +15,9 @@ that checks it ([O1], [O2]).
 ## Status
 
 Phase A: the decision code. Phase B1: the I/O behind it (GitHub API client,
-git and `actus` rebuilder, S3 store, upload and copy). There are no GitHub action
-wrappers, no `dist/` and no workflows yet (phase B2).
+git and `actus` rebuilder, S3 store, upload and copy). Phase B2: four GitHub actions
+(`actions/<name>/`, with the bundle in `dist/`), the workflow templates for the index
+repository and the operations guide.
 
 ```text
 src/
@@ -32,6 +33,10 @@ src/
   upload/       planUpload (new index lines between two trees) and runUpload (archives, then index files)
   copy/         copyArchives: fill a store from another, checking each sha256
   verify/       the whole verify decision, the Rebuilder interface and a fake
+  actions/      the logic and the entry point of each action; runtime/ reads inputs and the event,
+                reads a checkout into a FileTree, writes the summary and the outputs
+actions/        action.yml of verify, rebuild, upload and copy, and their committed dist/index.mjs
+docs/           operations.md and registry-index/ (templates for actus-lang/registry-index)
 test/           mirrors src/
 ```
 
@@ -63,6 +68,49 @@ and a plain message.
 
 A later step runs only when the steps before it found nothing, so the registry
 never checks out the repository of someone who may not publish.
+
+## The actions
+
+The index repository calls four actions of this repository, by commit id. Each is a Node 24
+action with no `@actions/*` package: `src/actions/runtime/` reads the `INPUT_*` variables, the
+event file, writes the job summary and the outputs. The logic of each action is a function that
+tests call with temporary directories and fakes. `main.ts` only connects the environment to it.
+
+| Action | Runs | Secrets | What it does |
+| --- | --- | --- | --- |
+| `actions/verify` | `pull_request`, `merge_group` | none, `contents: read` | `verifyPublication` over the base and head checkouts. Author id from the event; in the merge queue from the API, for the pull request numbered in the queue branch. Summary table of findings, exit 1 on any finding. |
+| `actions/rebuild` | `push` to main, job `rebuild` | none, `contents: read` | `planUpload(before, after)`, then rebuilds each new version from its provenance commit. The rebuilt index line must equal the merged line and the archive must have its `sha256`. Archives go to `<out>/<archive key>`. |
+| `actions/upload` | `push` to main, job `upload` | store keys, environment `registry-storage` | `runUpload` over the archives of the rebuild job. It runs no git, no `actus` and no child process; a test checks that its bundle has none. |
+| `actions/copy` | `workflow_dispatch` | store keys, environment `registry-storage` | `copyArchives` from one store of `stores.json` to another. Exit 1 if any archive failed. |
+
+Inputs and outputs are in each `action.yml`. A step that builds someone else's package gets a
+reduced environment (`PATH`, `HOME`, locale and a few more): the token and the inputs of the
+action never reach `actus publish`, which runs the tests of the package.
+
+`verify` reads the whole head checkout, not only the registry files, so that a changed workflow
+or README is a finding (`PATH_NOT_ALLOWED`). The other actions read only `config.json`,
+`stores.json`, `index/`, `owners/`, `accounts/`, `sources/` and `provenance/`. Every reader refuses
+a symbolic link.
+
+### Bundles
+
+```sh
+npm run bundle   # esbuild: actions/<name>/dist/index.mjs, deterministic
+```
+
+GitHub runs `dist/index.mjs` without installing anything, so `dist/` is committed. CI of this
+repository runs the bundle and fails when `git diff -- actions/` is not empty. Run `npm run bundle`
+and commit the result after every change of `src/`.
+
+### For the index repository
+
+`docs/registry-index/` has the templates: `workflows/verify.yml`, `workflows/publish.yml`,
+`workflows/copy.yml`, `CODEOWNERS`, `stores.json` and `config.json`. `config.json` has an extra
+field `compiler`, the version of the registry compiler (ADR-0142 [O15]); compilers ignore it.
+[`docs/operations.md`](docs/operations.md) is the runbook: set-up of step 4, the repair of a store
+and adding a second store. The compiler release that has `actus publish --package` does not exist
+yet, so the templates have placeholders for its version, its `sha256` and the commit id of this
+repository.
 
 ## Record forms
 
@@ -100,6 +148,7 @@ Node 24 or later and npm.
 ```sh
 npm ci
 npm run check   # tsc --noEmit, vitest run, eslint
+npm run bundle  # the four action bundles; commit the result
 ```
 
 Each of the three also runs alone: `npm run build`, `npm run test`,
@@ -125,4 +174,4 @@ ACTUS_BIN=/path/to/actus npm test
 An archive key is the path of the expanded `dl` template below the registry base URL, or the
 path of the URL itself when it is not below it; empty and `..` segments are dropped
 (`archiveKey`, the rule of `actus publish --package`, REQ-PKG-0051). With the registry at
-`https://packages.actus-lang.org/{owner}/{name}/{version}.tar` the key is `work/wire/1.0.0.tar`.
+`https://packages.actus-lang.org/archives/{owner}/{name}/{version}.tar` the key is `archives/work/wire/1.0.0.tar`.
