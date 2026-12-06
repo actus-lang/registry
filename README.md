@@ -14,8 +14,9 @@ that checks it ([O1], [O2]).
 
 ## Status
 
-Phase A: the library code and its tests. There are no GitHub action wrappers,
-no HTTP client and no S3 store yet.
+Phase A: the decision code. Phase B1: the I/O behind it (GitHub API client,
+git and `actus` rebuilder, S3 store, upload and copy). There are no GitHub action
+wrappers, no `dist/` and no workflows yet (phase B2).
 
 ```text
 src/
@@ -25,8 +26,11 @@ src/
   publication/  the rules a pull request must follow, over a base and a head tree
   identity/     account records; may the author publish for the owner ([O6], [O7])
   source/       source records and provenance; repository and tag checks ([O8], [O9])
-  github/       the GitHubDirectory interface and an in-memory fake for tests
-  stores/       the Store interface and DirectoryStore for tests
+  github/       the GitHubDirectory interface, HttpGitHubDirectory (REST API) and an in-memory fake
+  stores/       the Store interface, DirectoryStore, S3Store (aws4fetch) and stores.json ([O14])
+  rebuild/      ProcessRebuilder: git clone at the commit, then the pinned `actus publish --package`
+  upload/       planUpload (new index lines between two trees) and runUpload (archives, then index files)
+  copy/         copyArchives: fill a store from another, checking each sha256
   verify/       the whole verify decision, the Rebuilder interface and a fake
 test/           mirrors src/
 ```
@@ -105,3 +109,20 @@ Each of the three also runs alone: `npm run build`, `npm run test`,
 
 MIT OR Apache-2.0, as the Actus compiler. See `LICENSE-MIT` and
 `LICENSE-APACHE`.
+
+## Tests that need a compiler
+
+`test/rebuild/real-actus.test.ts` runs the real `git` and `actus publish --package`. It runs only
+when `ACTUS_BIN` names an `actus` binary that supports provenance; without it the test is skipped,
+which is NOT RUN, not passed:
+
+```sh
+ACTUS_BIN=/path/to/actus npm test
+```
+
+## Archive keys
+
+An archive key is the path of the expanded `dl` template below the registry base URL, or the
+path of the URL itself when it is not below it; empty and `..` segments are dropped
+(`archiveKey`, the rule of `actus publish --package`, REQ-PKG-0051). With the registry at
+`https://packages.actus-lang.org/{owner}/{name}/{version}.tar` the key is `work/wire/1.0.0.tar`.
