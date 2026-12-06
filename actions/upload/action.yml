@@ -1,0 +1,27 @@
+name: Upload the versions a push published
+description: >-
+  Writes the archives that the rebuild job made, then the index and names files and config.json,
+  to every store of stores.json. It holds the store keys, so it runs no package code and no actus:
+  it reads the two checkouts and the archives as data, and checks every archive's sha256 against
+  the merged index line before it writes to any store. Run it in the protected environment
+  registry-storage, after the rebuild job. Store credentials come from the environment variables
+  REGISTRY_STORE_<NAME>_ACCESS_KEY_ID and REGISTRY_STORE_<NAME>_SECRET_ACCESS_KEY.
+inputs:
+  before:
+    description: Directory with the index repository checked out before the push (github.event.before).
+    required: true
+  after:
+    description: Directory with the index repository checked out after the push (github.sha). Its stores.json lists the stores.
+    required: true
+  archives:
+    description: Directory with the downloaded artifact of the rebuild job.
+    required: true
+  base-url:
+    description: The registry base URL, when the dl template of config.json is below it. Default is the host root.
+    required: false
+outputs:
+  written:
+    description: The number of files written to stores that were not there before.
+runs:
+  using: node24
+  main: dist/index.mjs

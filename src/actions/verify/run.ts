@@ -1,0 +1,40 @@
+import type { Finding } from "../../finding/index.js";
+import type { GitHubDirectory } from "../../github/index.js";
+import { verifyPublication, type Rebuilder, type VerifyReport } from "../../verify/index.js";
+import { type ActionResult, markdownText, readCheckout } from "../runtime/index.js";
+
+export interface VerifyActionOptions {
+  /** The directory of the index repository at the base of the pull request. */
+  readonly baseDirectory: string;
+  /** The directory of the index repository with the pull request applied; read as data only. */
+  readonly headDirectory: string;
+  readonly authorId: number;
+  readonly github: GitHubDirectory;
+  readonly rebuilder: Rebuilder;
+}
+
+function findingRow(item: Finding): string {
+  const where = item.path === undefined ? "" : item.path;
+  return `| \`${item.code}\` | ${markdownText(where)} | ${markdownText(item.message)} |`;
+}
+
+/** The job summary of a report: a verdict line, and a table of findings when there are any. */
+function summarize(report: VerifyReport): string {
+  const publication = report.publication === undefined ? "" : ` for ${markdownText(`${report.publication.package} ${report.publication.version}`)}`;
+  if (report.passed) return `## Publication check passed${publication}\n\nNo finding.\n`;
+  const rows = report.findings.map(findingRow);
+  return [`## Publication check failed${publication}`, "", "| Code | File | Finding |", "| --- | --- | --- |", ...rows, ""].join("\n");
+}
+
+/**
+ * The verify action (ADR-0142 [O10], [O11]): reads the base and the head checkouts, runs
+ * `verifyPublication` and reports the findings. The head is read as data only; nothing in it is
+ * run. The head is read whole (not only the registry files), so a changed workflow is a finding.
+ */
+export async function runVerifyAction(options: VerifyActionOptions): Promise<ActionResult> {
+  const base = await readCheckout(options.baseDirectory, "everything");
+  const head = await readCheckout(options.headDirectory, "everything");
+  const report = await verifyPublication({ base, head, authorId: options.authorId, github: options.github, rebuilder: options.rebuilder });
+  const lines = report.findings.map((item) => `${item.code}: ${item.message}`);
+  return { passed: report.passed, summary: summarize(report), lines, outputs: { passed: String(report.passed) } };
+}

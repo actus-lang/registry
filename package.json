@@ -12,11 +12,13 @@
     "build": "tsc --noEmit",
     "test": "vitest run",
     "lint": "eslint .",
-    "check": "npm run build && npm run test && npm run lint"
+    "check": "npm run build && npm run test && npm run lint",
+    "bundle": "esbuild verify=src/actions/verify/main.ts rebuild=src/actions/rebuild/main.ts upload=src/actions/upload/main.ts copy=src/actions/copy/main.ts --bundle --platform=node --target=node24 --format=esm --outdir=actions --entry-names=[name]/dist/index --out-extension:.js=.mjs --log-level=warning"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
     "@types/node": "24.19.4",
+    "esbuild": "0.28.2",
     "eslint": "10.16.0",
     "typescript": "6.0.3",
     "typescript-eslint": "8.74.0",

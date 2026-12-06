@@ -1,0 +1,25 @@
+name: Copy the archives to another store
+description: >-
+  Copies every archive the index names from one store of stores.json to another, when the target
+  lacks it, checking each sha256 against the index line. Run it by hand (workflow_dispatch) in the
+  protected environment registry-storage. The two stores read their credentials from the
+  environment variables REGISTRY_STORE_<NAME>_ACCESS_KEY_ID and REGISTRY_STORE_<NAME>_SECRET_ACCESS_KEY.
+inputs:
+  index:
+    description: Directory with the index repository checked out. Its stores.json lists the stores.
+    required: true
+  source:
+    description: Name of the store to read from.
+    required: true
+  target:
+    description: Name of the store to write to.
+    required: true
+  base-url:
+    description: The registry base URL, when the dl template of config.json is below it. Default is the host root.
+    required: false
+outputs:
+  copied:
+    description: The number of archives written to the target.
+runs:
+  using: node24
+  main: dist/index.mjs

@@ -1,0 +1,28 @@
+name: Verify a registry publication
+description: >-
+  Checks a pull request to the registry index (ADR-0142): the files it changes, the author, the
+  source repository and tag, and a rebuild with the pinned actus. It reads the pull request as
+  data and runs no script of it, except the tests of the package that actus publish runs. Run it
+  on pull_request, with no secrets and contents: read.
+inputs:
+  base:
+    description: Directory with the index repository checked out at the base of the pull request.
+    required: true
+  head:
+    description: Directory with the index repository checked out with the pull request applied. It is only read.
+    required: true
+  actus:
+    description: Path of the pinned actus binary (the registry compiler).
+    required: true
+  github-token:
+    description: Token for the GitHub API (github.token). Without it the calls are anonymous and rate limited.
+    required: false
+  work-dir:
+    description: Directory for the clones and the build output. Default is registry-work in RUNNER_TEMP.
+    required: false
+outputs:
+  passed:
+    description: "true when the pull request has no finding, else false."
+runs:
+  using: node24
+  main: dist/index.mjs

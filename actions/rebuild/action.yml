@@ -1,0 +1,31 @@
+name: Rebuild the versions a push published
+description: >-
+  Finds the versions a push to the index added, builds each again from its provenance commit with
+  the pinned actus, and checks that the build equals the merged index line and its sha256. The
+  archives that pass are written to the out directory for the upload job. It holds no secrets; run
+  it with contents: read, and hand the out directory to the upload job as a workflow artifact.
+inputs:
+  before:
+    description: Directory with the index repository checked out before the push (github.event.before).
+    required: true
+  after:
+    description: Directory with the index repository checked out after the push (github.sha).
+    required: true
+  actus:
+    description: Path of the pinned actus binary (the registry compiler).
+    required: true
+  out:
+    description: Directory to fill. Each archive is written at its archive key, and rebuilt.txt lists the versions.
+    required: true
+  base-url:
+    description: The registry base URL, when the dl template of config.json is below it. Default is the host root.
+    required: false
+  work-dir:
+    description: Directory for the clones and the build output. Default is registry-work in RUNNER_TEMP.
+    required: false
+outputs:
+  versions:
+    description: The versions rebuilt, one "owner/name version" per line.
+runs:
+  using: node24
+  main: dist/index.mjs
