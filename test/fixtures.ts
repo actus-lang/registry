@@ -41,6 +41,11 @@ export function provenanceText(version: string, directory = ""): string {
 export const ACCOUNT_TEXT = formatAccountRecord({ provider: "github", id: USER_ID, kind: "user" });
 export const SOURCE_TEXT = formatSourceRecord({ provider: "github", repositoryId: REPOSITORY_ID });
 
+/** The account and source records every published package has. */
+export function accountAndSource(): Files {
+  return { [`accounts/${OWNER}`]: ACCOUNT_TEXT, [`sources/${FULL_NAME}`]: SOURCE_TEXT };
+}
+
 /** Files that every repository has and that a publication must leave alone. */
 export const REPOSITORY_FILES: Files = {
   "config.json": '{"dl":"https://packages.example.com/{owner}/{name}/{version}.tar"}\n',
