@@ -21,6 +21,8 @@ export interface Env {
   readonly GITHUB_APP_INSTALLATION_ID: string;
   /** The index repository, `actus-lang/registry-index`. */
   readonly INDEX_REPOSITORY: string;
+  /** The public client id of the registry GitHub App (not a secret); `GET /v1/login` hands it to `actus login`. Missing or empty answers 503. */
+  readonly GITHUB_CLIENT_ID?: string;
   /** The audience that GitHub Actions tokens must name, `registry.actus-lang.org`. */
   readonly OIDC_AUDIENCE: string;
 }

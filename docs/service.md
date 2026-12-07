@@ -10,6 +10,7 @@ archive and never writes the storage. It proves who publishes and opens a pull r
 
 | Request | What happens |
 | --- | --- |
+| `GET /v1/login` | No authentication. Answers `200 {"github_client_id": "<id>"}`, the public client id of the registry GitHub App, which `actus login` needs to start the device flow. Answers 503 `LOGIN_NOT_CONFIGURED` if the variable `GITHUB_CLIENT_ID` is missing or empty. |
 | `POST /v1/sessions` | `actus login` sends a GitHub user token (device flow). The service reads the numeric account id from GitHub and answers with a registry token of its own: 32 random bytes, valid 90 days. Only its SHA-256 is stored, in D1. |
 | `DELETE /v1/sessions` | `actus logout` revokes the registry token. |
 | `POST /v1/publications` | The body is the index line and the provenance record. The sender is a registry token, or the OpenID Connect token of a GitHub Actions workflow ([the publish action](publish-from-github-actions.md)). The service checks the form, that the version is new, the publisher, the source binding, the rate limit (10 per hour, 50 per day per account) and that no pull request for the version is open. Then it opens the pull request, puts it in the merge queue (auto-merge) and answers 202 with its number. |
@@ -74,7 +75,7 @@ npx wrangler secret put GITHUB_APP_INSTALLATION_ID
 npx wrangler secret put GITHUB_APP_PRIVATE_KEY   # paste the whole of app-pkcs8.pem
 ```
 
-The variables `INDEX_REPOSITORY` and `OIDC_AUDIENCE` are in `wrangler.toml` (they are not secrets).
+The variables `INDEX_REPOSITORY`, `OIDC_AUDIENCE` and `GITHUB_CLIENT_ID` (the public client id of the App, shown on its settings page) are in `wrangler.toml` (they are not secrets).
 
 ### 4. Deploy
 
