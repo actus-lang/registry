@@ -15,6 +15,9 @@ function store(respond: Responder): { s3: S3Store; http: FakeFetch } {
   return { s3, http };
 }
 
+const lockedBody = (code: string) =>
+  `<?xml version="1.0" encoding="UTF-8"?><Error><Code>${code}</Code><Message>The object is locked by the bucket policy.</Message></Error>`;
+
 const ok = () => new Response(null, { status: 200 });
 
 describe("S3Store archives", () => {
@@ -34,6 +37,18 @@ describe("S3Store archives", () => {
   it("maps 412 to ArchiveExistsError", async () => {
     const { s3 } = store(() => new Response("exists", { status: 412 }));
     await expect(s3.putArchive("a/b/1.0.0.tar", encodeUtf8("x"))).rejects.toBeInstanceOf(ArchiveExistsError);
+  });
+
+  it("maps 409 ObjectLockedByBucketPolicy (R2 bucket lock) to ArchiveExistsError", async () => {
+    const { s3 } = store(() => new Response(lockedBody("ObjectLockedByBucketPolicy"), { status: 409 }));
+    await expect(s3.putArchive("a/b/1.0.0.tar", encodeUtf8("x"))).rejects.toBeInstanceOf(ArchiveExistsError);
+  });
+
+  it("does not turn another 409 code into ArchiveExistsError", async () => {
+    const { s3 } = store(() => new Response(lockedBody("OperationAborted"), { status: 409 }));
+    const put = s3.putArchive("a/b/1.0.0.tar", encodeUtf8("x"));
+    await expect(put).rejects.toThrow("status 409");
+    await expect(put).rejects.not.toBeInstanceOf(ArchiveExistsError);
   });
 
   it("throws with the status and a body excerpt on another error", async () => {
@@ -61,6 +76,15 @@ describe("S3Store files", () => {
   it("does not turn 412 into ArchiveExistsError for a file", async () => {
     const { s3 } = store(() => new Response("no", { status: 412 }));
     await expect(s3.putFile("owners/work", encodeUtf8("wire\n"))).rejects.toThrow("status 412");
+  });
+});
+
+describe("S3Store locked files", () => {
+  it("does not turn 409 ObjectLockedByBucketPolicy into ArchiveExistsError for a file", async () => {
+    const { s3 } = store(() => new Response(lockedBody("ObjectLockedByBucketPolicy"), { status: 409 }));
+    const put = s3.putFile("owners/work", encodeUtf8("wire\n"));
+    await expect(put).rejects.toThrow("status 409");
+    await expect(put).rejects.not.toBeInstanceOf(ArchiveExistsError);
   });
 });
 

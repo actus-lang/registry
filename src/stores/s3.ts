@@ -32,7 +32,12 @@ export class S3Store implements Store {
     this.base = `${options.endpoint.replace(/\/+$/, "")}/${encodeURIComponent(options.bucket)}`;
   }
 
-  /** A conditional PUT (`If-None-Match: *`): the bucket refuses to replace an existing archive with 412. */
+  /**
+   * A conditional PUT (`If-None-Match: *`). An archive that already exists is `ArchiveExistsError`
+   * in both ways a bucket refuses it: 412 (the precondition failed) and 409 with the S3 error code
+   * `ObjectLockedByBucketPolicy` (Cloudflare R2 answers so for an object under a bucket lock rule,
+   * before it looks at the precondition). Any other 409 is an ordinary failure.
+   */
   async putArchive(key: string, bytes: Uint8Array): Promise<void> {
     const response = await this.send("PUT", key, bytes, {
       "Content-Type": "application/x-tar",
@@ -40,6 +45,7 @@ export class S3Store implements Store {
       "If-None-Match": "*",
     });
     if (response.status === 412) throw new ArchiveExistsError(key);
+    if (response.status === 409 && (await isLockedByBucketPolicy(response))) throw new ArchiveExistsError(key);
     await expectOk(response, "PUT", key);
   }
 
@@ -69,6 +75,12 @@ export class S3Store implements Store {
     const init: RequestInit = { method, headers, ...(body === undefined ? {} : { body }) };
     return this.options.fetch(await this.client.sign(`${this.base}/${path}`, init));
   }
+}
+
+/** Whether an S3 error body carries the `<Code>` `ObjectLockedByBucketPolicy`; the message text is not read. */
+async function isLockedByBucketPolicy(response: Response): Promise<boolean> {
+  const code = /<Code>\s*([^<]*?)\s*<\/Code>/.exec(await response.clone().text())?.[1];
+  return code === "ObjectLockedByBucketPolicy";
 }
 
 async function expectOk(response: Response, method: string, key: string): Promise<void> {
