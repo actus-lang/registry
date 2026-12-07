@@ -1,6 +1,12 @@
 import { type Finding, finding } from "../finding/index.js";
 import type { GitHubDirectory } from "../github/index.js";
-import { checkIdentity } from "../identity/index.js";
+import {
+  type PullRequestAuthor,
+  checkIdentity,
+  checkWorkflowPublisher,
+  isRegistryAppAuthor,
+  parsePublisherLine,
+} from "../identity/index.js";
 import { type FileTree, type Publication, type PullRequestKind, inspectPublication } from "../publication/index.js";
 import { checkSource, formatProvenance } from "../source/index.js";
 import { compareRebuilt } from "./compare.js";
@@ -13,6 +19,10 @@ export interface VerifyInput {
   readonly head: FileTree;
   /** The numeric GitHub id of the author of the pull request. */
   readonly authorId: number;
+  /** The login, type and body of the pull request, for the App rule ([P12]). */
+  readonly author?: PullRequestAuthor;
+  /** The login of the registry App (`actus-registry[bot]`); empty or missing: no App is configured. */
+  readonly registryAppLogin?: string;
   readonly github: GitHubDirectory;
   readonly rebuilder: Rebuilder;
 }
@@ -59,6 +69,24 @@ async function rebuildFindings(publication: Publication, rebuilder: Rebuilder): 
 }
 
 /**
+ * ADR-0143 [P12]: the identity findings. The author of the pull request decides ([O7]), except for
+ * a pull request of the registry App, where the `Publisher:` line of the body does.
+ */
+async function publisherFindings(input: VerifyInput, publication: Publication): Promise<Finding[]> {
+  const { owner, account, binding } = publication;
+  if (!isRegistryAppAuthor(input.author, input.registryAppLogin)) {
+    return checkIdentity({ owner, record: account, authorId: input.authorId, github: input.github });
+  }
+  const line = parsePublisherLine(input.author?.body ?? "");
+  if (line === undefined) {
+    const message = "the pull request is the registry App's, but its body does not end with Publisher: github:<id> or Publisher: github-workflow:<id>";
+    return [finding("PUBLISHER_LINE_INVALID", message)];
+  }
+  if (line.kind === "github") return checkIdentity({ owner, record: account, authorId: line.accountId, github: input.github });
+  return checkWorkflowPublisher({ owner, record: account, binding, repositoryId: line.repositoryId, github: input.github });
+}
+
+/**
  * The whole decision for a publication pull request (ADR-0142 [O6] to [O11]): the trees,
  * the identity of the author, the source binding and the rebuild. A stage that needs the
  * network or a build runs only when the stages before it found nothing, so a pull request
@@ -70,7 +98,7 @@ export async function verifyPublication(input: VerifyInput): Promise<VerifyRepor
   const publication = inspection.publication;
   if (publication === undefined) return report(inspection.findings);
   const { owner, packageName, version, account, binding, provenance } = publication;
-  const identity = await checkIdentity({ owner, record: account, authorId: input.authorId, github: input.github });
+  const identity = await publisherFindings(input, publication);
   const source = await checkSource({ owner, packageName, version, account, binding, provenance, github: input.github });
   if (identity.length + source.length > 0) return report([...identity, ...source], publication);
   return report(await rebuildFindings(publication, input.rebuilder), publication);

@@ -17,6 +17,11 @@ inputs:
   github-token:
     description: Token for the GitHub API (github.token). Without it the calls are anonymous and rate limited.
     required: false
+  registry-app-login:
+    description: >-
+      Login of the registry service's GitHub App, such as actus-registry[bot] (ADR-0143 [P12]). A pull
+      request by that App names its publisher in the last line of its body. Empty: no App is configured.
+    required: false
   work-dir:
     description: Directory for the clones and the build output. Default is registry-work in RUNNER_TEMP.
     required: false

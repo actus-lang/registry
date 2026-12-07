@@ -65,3 +65,8 @@ jobs:
           head: head
           actus: ${{ runner.temp }}/actus/actus-${{ env.ACTUS_VERSION }}-x86_64-unknown-linux-gnu/bin/actus
           github-token: ${{ github.token }}
+          # The login of the registry service's GitHub App, a repository variable (not a secret),
+          # such as actus-registry[bot]. A pull request by that App names its publisher in the last
+          # line of its body (ADR-0143 [P12]); the action reads the author and the body from the
+          # event (pull_request) or from the API (merge queue), so nothing else is passed.
+          registry-app-login: ${{ vars.REGISTRY_APP_LOGIN }}

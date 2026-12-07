@@ -12,7 +12,7 @@ export interface IdentityInput {
 }
 
 /** [O6]: the name still belongs to the account the record names. */
-async function checkOwnerAccount(input: IdentityInput): Promise<Finding[]> {
+export async function checkOwnerAccount(input: IdentityInput): Promise<Finding[]> {
   const { owner, record, github } = input;
   const current = await github.findAccount(owner);
   if (current === undefined) {
