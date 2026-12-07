@@ -15,6 +15,13 @@ storage, and how to add a second store. The files to copy into the index reposit
   `packages.actus-lang.org`.
 
 A publication is a pull request to the index repository. `verify` checks it, without secrets.
+
+A maintenance pull request changes only files outside `index/`, `owners/`, `accounts/`,
+`sources/` and `provenance/`: workflows, the pin of this repository, `stores.json`, `config.json`,
+the README or `CODEOWNERS`. `verify` passes it with the sentence "No publication: a maintenance
+change." and it is merged only after a maintainer's review. A pull request that mixes a
+publication with such a file is refused.
+
 After the merge, `publish` runs two jobs. `rebuild` has no secrets. It builds the new version again
 and keeps the archive as a workflow artifact. `upload` holds the store keys. It runs no package
 code and no `actus`. It checks the `sha256` of each archive against the merged index line and then

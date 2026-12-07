@@ -30,7 +30,7 @@ describe("runVerifyAction", () => {
     const result = await run(firstPublication().head);
     expect(result.passed).toBe(true);
     expect(result.summary).toBe("## Publication check passed for work/wire 1.0.0\n\nNo finding.\n");
-    expect(result.outputs).toEqual({ passed: "true" });
+    expect(result.outputs).toEqual({ passed: "true", kind: "publication" });
   });
 
   it("reports a changed workflow, which only the whole tree shows", async () => {
@@ -39,6 +39,14 @@ describe("runVerifyAction", () => {
     expect(result.passed).toBe(false);
     expect(result.lines).toEqual([expect.stringContaining("PATH_NOT_ALLOWED")]);
     expect(result.summary).toContain("| `PATH_NOT_ALLOWED` | .github/workflows/verify.yml |");
+  });
+
+  it("passes a maintenance change with one sentence and the output kind", async () => {
+    const { base } = firstPublication();
+    const result = await run({ ...base, "README.md": "changed\n" });
+    expect(result.passed).toBe(true);
+    expect(result.summary).toBe("## No publication: a maintenance change. A maintainer reviews it before the merge.\n");
+    expect(result.outputs).toEqual({ passed: "true", kind: "maintenance" });
   });
 
   it("writes a table of findings and keeps text of the pull request on one escaped line", async () => {
@@ -61,7 +69,7 @@ describe("runVerifyAction", () => {
 });
 
 describe("verifyFromEnvironment", () => {
-  it("reads the inputs and the event and fails an empty pull request without any network call", async () => {
+  it("reads the inputs and the event and passes an empty pull request as maintenance without any network call", async () => {
     const files = firstPublication().base;
     await writeTree(root.at("event"), { "event.json": '{"pull_request":{"user":{"id":7}}}' });
     const env = {
@@ -73,8 +81,9 @@ describe("verifyFromEnvironment", () => {
       GITHUB_EVENT_PATH: root.at("event", "event.json"),
     };
     const result = await verifyFromEnvironment(env);
-    expect(result.passed).toBe(false);
-    expect(result.lines).toEqual([expect.stringContaining("NO_PUBLICATION")]);
+    expect(result.passed).toBe(true);
+    expect(result.outputs).toEqual({ passed: "true", kind: "maintenance" });
+    expect(result.lines).toEqual(["No publication: a maintenance change. A maintainer reviews it before the merge."]);
   });
 
   it("names the missing input", async () => {

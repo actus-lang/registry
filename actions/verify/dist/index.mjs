@@ -725,24 +725,28 @@ function checkPublicationFiles(base, head, line) {
   };
   return { findings, publication };
 }
+function changesRecords(changes) {
+  return [...changes.added, ...changes.modified, ...changes.deleted].some((path) => classifyPath(path).kind !== "outside");
+}
 function inspectPublication(base, head) {
   const changes = diffTrees(base, head);
+  if (!changesRecords(changes)) return { kind: "maintenance", findings: [] };
   const findings = checkChangedPaths(changes);
   const indexFiles = touchedIndexFiles(changes);
   if (indexFiles.length !== 1) {
     const code = indexFiles.length === 0 ? "NO_PUBLICATION" : "MULTIPLE_PUBLICATIONS";
     const message = `a pull request publishes exactly one version; this one changes ${indexFiles.length} index files`;
-    return { findings: [...findings, finding(code, message)] };
+    return { kind: "publication", findings: [...findings, finding(code, message)] };
   }
   const [indexPath = ""] = indexFiles;
   const [, owner = "", packageName = ""] = indexPath.split("/");
   const append = checkIndexAppend({ path: indexPath, owner, packageName, base: base.get(indexPath), head: head.get(indexPath) ?? new Uint8Array(0) });
   const afterIndex = [...findings, ...append.findings];
-  if (append.line === void 0) return { findings: afterIndex };
+  if (append.line === void 0) return { kind: "publication", findings: afterIndex };
   const unrelated = checkUnrelated(changes, append.line);
   const files = checkPublicationFiles(base, head, append.line);
   const all = [...afterIndex, ...unrelated, ...files.findings];
-  return all.length === 0 && files.publication ? { findings: all, publication: files.publication } : { findings: all };
+  return all.length === 0 && files.publication ? { kind: "publication", findings: all, publication: files.publication } : { kind: "publication", findings: all };
 }
 
 // src/actions/runtime/checkout-tree.ts
@@ -1168,9 +1172,9 @@ function compareRebuilt(comparison) {
 }
 
 // src/verify/verify.ts
-function report(findings, publication) {
+function report(findings, publication, kind = "publication") {
   const named = publication && { package: publication.indexLine.name, version: publication.version };
-  return { passed: findings.length === 0, findings, ...named ? { publication: named } : {} };
+  return { kind, passed: findings.length === 0, findings, ...named ? { publication: named } : {} };
 }
 async function rebuildFindings(publication, rebuilder) {
   const { owner, packageName, version, provenance, indexLine } = publication;
@@ -1199,6 +1203,7 @@ async function rebuildFindings(publication, rebuilder) {
 }
 async function verifyPublication(input) {
   const inspection = inspectPublication(input.base, input.head);
+  if (inspection.kind === "maintenance") return report([], void 0, "maintenance");
   const publication = inspection.publication;
   if (publication === void 0) return report(inspection.findings);
   const { owner, packageName, version, account, binding, provenance } = publication;
@@ -1209,11 +1214,14 @@ async function verifyPublication(input) {
 }
 
 // src/actions/verify/run.ts
+var MAINTENANCE_SENTENCE = "No publication: a maintenance change. A maintainer reviews it before the merge.";
 function findingRow(item) {
   const where = item.path === void 0 ? "" : item.path;
   return `| \`${item.code}\` | ${markdownText(where)} | ${markdownText(item.message)} |`;
 }
 function summarize(report2) {
+  if (report2.kind === "maintenance") return `## ${MAINTENANCE_SENTENCE}
+`;
   const publication = report2.publication === void 0 ? "" : ` for ${markdownText(`${report2.publication.package} ${report2.publication.version}`)}`;
   if (report2.passed) return `## Publication check passed${publication}
 
@@ -1226,8 +1234,8 @@ async function runVerifyAction(options) {
   const base = await readCheckout(options.baseDirectory, "everything");
   const head = await readCheckout(options.headDirectory, "everything");
   const report2 = await verifyPublication({ base, head, authorId: options.authorId, github: options.github, rebuilder: options.rebuilder });
-  const lines = report2.findings.map((item) => `${item.code}: ${item.message}`);
-  return { passed: report2.passed, summary: summarize(report2), lines, outputs: { passed: String(report2.passed) } };
+  const lines = report2.kind === "maintenance" ? [MAINTENANCE_SENTENCE] : report2.findings.map((item) => `${item.code}: ${item.message}`);
+  return { passed: report2.passed, summary: summarize(report2), lines, outputs: { passed: String(report2.passed), kind: report2.kind } };
 }
 
 // src/actions/verify/environment.ts

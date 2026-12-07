@@ -13,6 +13,8 @@ export interface VerifyActionOptions {
   readonly rebuilder: Rebuilder;
 }
 
+const MAINTENANCE_SENTENCE = "No publication: a maintenance change. A maintainer reviews it before the merge.";
+
 function findingRow(item: Finding): string {
   const where = item.path === undefined ? "" : item.path;
   return `| \`${item.code}\` | ${markdownText(where)} | ${markdownText(item.message)} |`;
@@ -20,6 +22,7 @@ function findingRow(item: Finding): string {
 
 /** The job summary of a report: a verdict line, and a table of findings when there are any. */
 function summarize(report: VerifyReport): string {
+  if (report.kind === "maintenance") return `## ${MAINTENANCE_SENTENCE}\n`;
   const publication = report.publication === undefined ? "" : ` for ${markdownText(`${report.publication.package} ${report.publication.version}`)}`;
   if (report.passed) return `## Publication check passed${publication}\n\nNo finding.\n`;
   const rows = report.findings.map(findingRow);
@@ -35,6 +38,6 @@ export async function runVerifyAction(options: VerifyActionOptions): Promise<Act
   const base = await readCheckout(options.baseDirectory, "everything");
   const head = await readCheckout(options.headDirectory, "everything");
   const report = await verifyPublication({ base, head, authorId: options.authorId, github: options.github, rebuilder: options.rebuilder });
-  const lines = report.findings.map((item) => `${item.code}: ${item.message}`);
-  return { passed: report.passed, summary: summarize(report), lines, outputs: { passed: String(report.passed) } };
+  const lines = report.kind === "maintenance" ? [MAINTENANCE_SENTENCE] : report.findings.map((item) => `${item.code}: ${item.message}`);
+  return { passed: report.passed, summary: summarize(report), lines, outputs: { passed: String(report.passed), kind: report.kind } };
 }

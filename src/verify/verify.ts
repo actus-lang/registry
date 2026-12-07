@@ -1,7 +1,7 @@
 import { type Finding, finding } from "../finding/index.js";
 import type { GitHubDirectory } from "../github/index.js";
 import { checkIdentity } from "../identity/index.js";
-import { type FileTree, type Publication, inspectPublication } from "../publication/index.js";
+import { type FileTree, type Publication, type PullRequestKind, inspectPublication } from "../publication/index.js";
 import { checkSource, formatProvenance } from "../source/index.js";
 import { compareRebuilt } from "./compare.js";
 import type { Rebuilder } from "./rebuilder.js";
@@ -18,6 +18,8 @@ export interface VerifyInput {
 }
 
 export interface VerifyReport {
+  /** `maintenance` when the pull request changes no record path: there is no publication to check. */
+  readonly kind: PullRequestKind;
   readonly passed: boolean;
   /** In a fixed order: trees, identity, source, rebuild. A later stage runs only when the earlier ones have no finding. */
   readonly findings: readonly Finding[];
@@ -25,9 +27,9 @@ export interface VerifyReport {
   readonly publication?: { readonly package: string; readonly version: string };
 }
 
-function report(findings: readonly Finding[], publication?: Publication): VerifyReport {
+function report(findings: readonly Finding[], publication?: Publication, kind: PullRequestKind = "publication"): VerifyReport {
   const named = publication && { package: publication.indexLine.name, version: publication.version };
-  return { passed: findings.length === 0, findings, ...(named ? { publication: named } : {}) };
+  return { kind, passed: findings.length === 0, findings, ...(named ? { publication: named } : {}) };
 }
 
 async function rebuildFindings(publication: Publication, rebuilder: Rebuilder): Promise<Finding[]> {
@@ -64,6 +66,7 @@ async function rebuildFindings(publication: Publication, rebuilder: Rebuilder): 
  */
 export async function verifyPublication(input: VerifyInput): Promise<VerifyReport> {
   const inspection = inspectPublication(input.base, input.head);
+  if (inspection.kind === "maintenance") return report([], undefined, "maintenance");
   const publication = inspection.publication;
   if (publication === undefined) return report(inspection.findings);
   const { owner, packageName, version, account, binding, provenance } = publication;

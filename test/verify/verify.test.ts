@@ -26,7 +26,7 @@ async function verify(scenario: Scenario, options: { authorId?: number; github?:
 describe("verifyPublication: accepted", () => {
   it("passes the first publication of a user owner", async () => {
     const report = await verify(firstPublication());
-    expect(report).toEqual({ passed: true, findings: [], publication: { package: FULL_NAME, version: "1.0.0" } });
+    expect(report).toEqual({ kind: "publication", passed: true, findings: [], publication: { package: FULL_NAME, version: "1.0.0" } });
   });
 
   it("passes a second version of an existing package", async () => {
@@ -48,6 +48,15 @@ describe("verifyPublication: accepted", () => {
       .addRepository(OWNER, PACKAGE, { id: REPOSITORY_ID, ownerId: USER_ID })
       .addTag(OWNER, PACKAGE, "v1.0.0", COMMIT);
     expect((await verify(scenario, { authorId: 77, github })).passed).toBe(true);
+  });
+});
+
+describe("verifyPublication: maintenance", () => {
+  it("passes a workflow change without a lookup or a rebuild", async () => {
+    const base = firstPublication().base;
+    const rebuilder = new FakeRebuilder(new Error("must not run"));
+    const report = await verify({ base, head: { ...base, ".github/workflows/verify.yml": "name: other\n" } }, { rebuilder, authorId: 1 });
+    expect(report).toEqual({ kind: "maintenance", passed: true, findings: [] });
   });
 });
 
