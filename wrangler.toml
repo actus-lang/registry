@@ -1,5 +1,5 @@
-# The Cloudflare Worker of the publishing service (ADR-0143 [P6]). Nothing here is deployed yet:
-# docs/service.md says how the owner sets it up.
+# The Cloudflare Worker of the publishing service (ADR-0143 [P6]). docs/service.md says how the
+# owner sets it up.
 
 name = "actus-registry"
 # The Worker is the bundle of src/service/worker.ts. `npm run bundle:worker` makes it; the
@@ -13,12 +13,12 @@ compatibility_flags = ["nodejs_compat"]
 # No *.workers.dev address: the service is reached at its own host only.
 workers_dev = false
 
+# The host of the service, a custom domain in the zone actus-lang.org.
+routes = [{ pattern = "registry.actus-lang.org", custom_domain = true }]
+
 [build]
 command = "npm run bundle:worker"
 watch_dir = "src"
-
-# The host of the service. Add the zone actus-lang.org to Cloudflare first, then uncomment.
-# routes = [{ pattern = "registry.actus-lang.org", custom_domain = true }]
 
 [vars]
 INDEX_REPOSITORY = "actus-lang/registry-index"
@@ -33,5 +33,5 @@ OIDC_AUDIENCE = "registry.actus-lang.org"
 [[d1_databases]]
 binding = "DB"
 database_name = "actus-registry"
-# Replace with the id that `npx wrangler d1 create actus-registry` prints.
-database_id = "00000000-0000-0000-0000-000000000000"
+# The id that `npx wrangler d1 create actus-registry` printed.
+database_id = "1bc3a198-b8e5-4df0-911c-c5e439e22f0c"
