@@ -365,6 +365,30 @@ async function checkIdentity(input) {
   return findings;
 }
 
+// src/identity/publisher-line.ts
+var PUBLISHER_LINE = /^Publisher: (github|github-workflow):([1-9][0-9]{0,15})$/;
+function parsePublisherLine(body) {
+  const lines = body.split("\n").map((line) => line.endsWith("\r") ? line.slice(0, -1) : line);
+  const last = lines.findLast((line) => line.trim() !== "");
+  const match = last === void 0 ? null : PUBLISHER_LINE.exec(last);
+  const id = Number(match?.[2]);
+  if (match === null || !Number.isSafeInteger(id)) return void 0;
+  return match[1] === "github" ? { kind: "github", accountId: id } : { kind: "github-workflow", repositoryId: id };
+}
+function isRegistryAppAuthor(author, appLogin) {
+  return author !== void 0 && appLogin !== void 0 && appLogin !== "" && author.login === appLogin && author.type === "Bot";
+}
+
+// src/identity/workflow-publisher.ts
+async function checkWorkflowPublisher(input) {
+  const findings = await checkOwnerAccount({ owner: input.owner, record: input.record, authorId: 0, github: input.github });
+  if (input.repositoryId !== input.binding.repositoryId) {
+    const message = `the workflow repository ${input.repositoryId} is not the repository ${input.binding.repositoryId} that sources/${input.owner} binds`;
+    findings.push(finding("WORKFLOW_REPOSITORY_MISMATCH", message, { path: `accounts/${input.owner}` }));
+  }
+  return findings;
+}
+
 // src/source/provenance.ts
 var COMMIT = /^[0-9a-f]{40}$/;
 var DIRECTORY_SEGMENT = /^[A-Za-z0-9._-]+$/;
@@ -778,16 +802,18 @@ async function readCheckout(directory, scope = "registry") {
 
 // src/actions/runtime/event.ts
 import { readFile as readFile2 } from "node:fs/promises";
-async function readPullRequestAuthorId(env) {
+async function readPullRequestDetails(env) {
   const path = env["GITHUB_EVENT_PATH"];
   if (path === void 0 || path === "") throw new Error("GITHUB_EVENT_PATH is not set: this action runs on a pull_request event");
   const payload = JSON.parse(await readFile2(path, "utf8"));
   const pullRequest = fieldOf(payload, "pull_request");
-  const id = fieldOf(fieldOf(pullRequest, "user"), "id");
+  const user = fieldOf(pullRequest, "user");
+  const id = fieldOf(user, "id");
   if (typeof id !== "number" || !Number.isSafeInteger(id) || id <= 0) {
     throw new Error("the event payload has no pull_request.user.id");
   }
-  return id;
+  const text = (value) => typeof value === "string" ? value : "";
+  return { authorId: id, login: text(fieldOf(user, "login")), type: text(fieldOf(user, "type")), body: text(fieldOf(pullRequest, "body")) };
 }
 function fieldOf(value, name) {
   return typeof value === "object" && value !== null ? value[name] : void 0;
@@ -979,19 +1005,22 @@ function encodeTagPath(tag) {
 // src/github/pull-request.ts
 var API2 = "https://api.github.com";
 var EXCERPT_LENGTH2 = 300;
-async function findPullRequestAuthorId(options, repository, number) {
+function fieldsOf(value) {
+  return typeof value === "object" && value !== null ? value : {};
+}
+async function findPullRequestDetails(options, repository, number) {
   const path = `/repos/${repository}/pulls/${number}`;
   const response = await options.fetch(`${API2}${path}`, { headers: githubHeaders(options.token), redirect: "follow" });
-  const text = await response.text();
-  if (!response.ok) throw new Error(`GitHub ${path}: status ${response.status}: ${text.slice(0, EXCERPT_LENGTH2)}`);
-  const body = JSON.parse(text);
-  const fields = typeof body === "object" && body !== null ? body : {};
-  const user = fields["user"];
-  const id = typeof user === "object" && user !== null ? user["id"] : void 0;
+  const answer = await response.text();
+  if (!response.ok) throw new Error(`GitHub ${path}: status ${response.status}: ${answer.slice(0, EXCERPT_LENGTH2)}`);
+  const fields = fieldsOf(JSON.parse(answer));
+  const user = fieldsOf(fields["user"]);
+  const { id, login, type, body } = { id: user["id"], login: user["login"], type: user["type"], body: fields["body"] };
   if (fields["number"] !== number || typeof id !== "number" || !Number.isSafeInteger(id) || id <= 0) {
     throw new Error(`GitHub ${path}: unexpected answer`);
   }
-  return id;
+  const text = (value) => typeof value === "string" ? value : "";
+  return { authorId: id, login: text(login), type: text(type), body: text(body) };
 }
 
 // src/rebuild/child-environment.ts
@@ -1126,14 +1155,14 @@ async function readText(path) {
 }
 
 // src/actions/verify/author.ts
-async function resolveAuthorId(env, fetchFunction, token) {
-  if (env["GITHUB_EVENT_NAME"] !== "merge_group") return readPullRequestAuthorId(env);
+async function resolvePullRequest(env, fetchFunction, token) {
+  if (env["GITHUB_EVENT_NAME"] !== "merge_group") return readPullRequestDetails(env);
   const repository = env["GITHUB_REPOSITORY"];
   if (repository === void 0 || !/^[A-Za-z0-9-]+\/(?!\.{1,2}$)[A-Za-z0-9_.-]+$/.test(repository)) {
     throw new Error("GITHUB_REPOSITORY is not set to owner/name");
   }
   const number = await readQueuedPullRequestNumber(env);
-  return findPullRequestAuthorId({ fetch: fetchFunction, ...token === void 0 ? {} : { token } }, repository, number);
+  return findPullRequestDetails({ fetch: fetchFunction, ...token === void 0 ? {} : { token } }, repository, number);
 }
 
 // src/verify/compare.ts
@@ -1201,13 +1230,26 @@ async function rebuildFindings(publication, rebuilder) {
     return [finding("REBUILD_FAILED", `the registry could not build ${fullName} ${version} from commit ${provenance.commit}: ${reason}`)];
   }
 }
+async function publisherFindings(input, publication) {
+  const { owner, account, binding } = publication;
+  if (!isRegistryAppAuthor(input.author, input.registryAppLogin)) {
+    return checkIdentity({ owner, record: account, authorId: input.authorId, github: input.github });
+  }
+  const line = parsePublisherLine(input.author?.body ?? "");
+  if (line === void 0) {
+    const message = "the pull request is the registry App's, but its body does not end with Publisher: github:<id> or Publisher: github-workflow:<id>";
+    return [finding("PUBLISHER_LINE_INVALID", message)];
+  }
+  if (line.kind === "github") return checkIdentity({ owner, record: account, authorId: line.accountId, github: input.github });
+  return checkWorkflowPublisher({ owner, record: account, binding, repositoryId: line.repositoryId, github: input.github });
+}
 async function verifyPublication(input) {
   const inspection = inspectPublication(input.base, input.head);
   if (inspection.kind === "maintenance") return report([], void 0, "maintenance");
   const publication = inspection.publication;
   if (publication === void 0) return report(inspection.findings);
   const { owner, packageName, version, account, binding, provenance } = publication;
-  const identity = await checkIdentity({ owner, record: account, authorId: input.authorId, github: input.github });
+  const identity = await publisherFindings(input, publication);
   const source = await checkSource({ owner, packageName, version, account, binding, provenance, github: input.github });
   if (identity.length + source.length > 0) return report([...identity, ...source], publication);
   return report(await rebuildFindings(publication, input.rebuilder), publication);
@@ -1233,7 +1275,7 @@ No finding.
 async function runVerifyAction(options) {
   const base = await readCheckout(options.baseDirectory, "everything");
   const head = await readCheckout(options.headDirectory, "everything");
-  const report2 = await verifyPublication({ base, head, authorId: options.authorId, github: options.github, rebuilder: options.rebuilder });
+  const report2 = await verifyPublication({ base, head, authorId: options.authorId, ...options.author === void 0 ? {} : { author: options.author }, ...options.registryAppLogin === void 0 ? {} : { registryAppLogin: options.registryAppLogin }, github: options.github, rebuilder: options.rebuilder });
   const lines = report2.kind === "maintenance" ? [MAINTENANCE_SENTENCE] : report2.findings.map((item) => `${item.code}: ${item.message}`);
   return { passed: report2.passed, summary: summarize(report2), lines, outputs: { passed: String(report2.passed), kind: report2.kind } };
 }
@@ -1242,6 +1284,7 @@ async function runVerifyAction(options) {
 async function verifyFromEnvironment(env) {
   const baseDirectory = resolve3(requireInput(env, "base"));
   const token = readInput(env, "github-token");
+  const registryAppLogin = readInput(env, "registry-app-login");
   const rebuilder = new ProcessRebuilder({
     actusBinary: resolve3(requireInput(env, "actus")),
     baseIndexDirectory: baseDirectory,
@@ -1249,10 +1292,13 @@ async function verifyFromEnvironment(env) {
     environment: rebuildEnvironment(env)
   });
   try {
+    const pullRequest = await resolvePullRequest(env, fetch, token);
     return await runVerifyAction({
       baseDirectory,
       headDirectory: resolve3(requireInput(env, "head")),
-      authorId: await resolveAuthorId(env, fetch, token),
+      authorId: pullRequest.authorId,
+      author: pullRequest,
+      ...registryAppLogin === void 0 ? {} : { registryAppLogin },
       github: new HttpGitHubDirectory({ fetch, ...token === void 0 ? {} : { token } }),
       rebuilder
     });

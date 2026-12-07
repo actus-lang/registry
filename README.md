@@ -59,7 +59,10 @@ and a plain message.
    their exact form if they do not.
 2. Identity: the account record still names the account that holds the owner
    name, and the author is that user, or is listed in `publishers` of the
-   organization.
+   organization. For a pull request of the registry App (input `registry-app-login`) the publisher
+   is the one in the last line of the body, `Publisher: github:<id>` (checked like an author) or
+   `Publisher: github-workflow:<repository id>` (must be the source binding); see the publishing
+   service in [docs/service.md](docs/service.md).
 3. Source: the repository belongs to the owner's account, its id is the one in
    `sources/<owner>/<name>`, and the tag names the recorded commit.
 4. Rebuild: the `Rebuilder` builds the version again from the recorded commit.
@@ -71,7 +74,7 @@ never checks out the repository of someone who may not publish.
 
 ## The actions
 
-The index repository calls four actions of this repository, by commit id. Each is a Node 24
+The index repository calls four actions of this repository (and package repositories call a fifth, `actions/publish`, to publish from GitHub Actions: [docs/publish-from-github-actions.md](docs/publish-from-github-actions.md)), by commit id. Each is a Node 24
 action with no `@actions/*` package: `src/actions/runtime/` reads the `INPUT_*` variables, the
 event file, writes the job summary and the outputs. The logic of each action is a function that
 tests call with temporary directories and fakes. `main.ts` only connects the environment to it.

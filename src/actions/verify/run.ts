@@ -1,5 +1,6 @@
 import type { Finding } from "../../finding/index.js";
 import type { GitHubDirectory } from "../../github/index.js";
+import type { PullRequestAuthor } from "../../identity/index.js";
 import { verifyPublication, type Rebuilder, type VerifyReport } from "../../verify/index.js";
 import { type ActionResult, markdownText, readCheckout } from "../runtime/index.js";
 
@@ -9,6 +10,10 @@ export interface VerifyActionOptions {
   /** The directory of the index repository with the pull request applied; read as data only. */
   readonly headDirectory: string;
   readonly authorId: number;
+  /** Login, type and body of the pull request, for the App rule (ADR-0143 [P12]). */
+  readonly author?: PullRequestAuthor;
+  /** The login of the registry App; empty or missing: no App is configured. */
+  readonly registryAppLogin?: string;
   readonly github: GitHubDirectory;
   readonly rebuilder: Rebuilder;
 }
@@ -37,7 +42,7 @@ function summarize(report: VerifyReport): string {
 export async function runVerifyAction(options: VerifyActionOptions): Promise<ActionResult> {
   const base = await readCheckout(options.baseDirectory, "everything");
   const head = await readCheckout(options.headDirectory, "everything");
-  const report = await verifyPublication({ base, head, authorId: options.authorId, github: options.github, rebuilder: options.rebuilder });
+  const report = await verifyPublication({ base, head, authorId: options.authorId, ...(options.author === undefined ? {} : { author: options.author }), ...(options.registryAppLogin === undefined ? {} : { registryAppLogin: options.registryAppLogin }), github: options.github, rebuilder: options.rebuilder });
   const lines = report.kind === "maintenance" ? [MAINTENANCE_SENTENCE] : report.findings.map((item) => `${item.code}: ${item.message}`);
   return { passed: report.passed, summary: summarize(report), lines, outputs: { passed: String(report.passed), kind: report.kind } };
 }

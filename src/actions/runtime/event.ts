@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import type { PullRequestDetails } from "../../github/index.js";
 import type { ActionEnvironment } from "./inputs.js";
 
 /**
@@ -7,15 +8,22 @@ import type { ActionEnvironment } from "./inputs.js";
  * payload, so a verify run that is not a pull request fails instead of guessing an author.
  */
 export async function readPullRequestAuthorId(env: ActionEnvironment): Promise<number> {
+  return (await readPullRequestDetails(env)).authorId;
+}
+
+/** The author (id, login, type) and the body of `pull_request` of the event payload (ADR-0143 [P12]). */
+export async function readPullRequestDetails(env: ActionEnvironment): Promise<PullRequestDetails> {
   const path = env["GITHUB_EVENT_PATH"];
   if (path === undefined || path === "") throw new Error("GITHUB_EVENT_PATH is not set: this action runs on a pull_request event");
   const payload: unknown = JSON.parse(await readFile(path, "utf8"));
   const pullRequest = fieldOf(payload, "pull_request");
-  const id = fieldOf(fieldOf(pullRequest, "user"), "id");
+  const user = fieldOf(pullRequest, "user");
+  const id = fieldOf(user, "id");
   if (typeof id !== "number" || !Number.isSafeInteger(id) || id <= 0) {
     throw new Error("the event payload has no pull_request.user.id");
   }
-  return id;
+  const text = (value: unknown): string => (typeof value === "string" ? value : "");
+  return { authorId: id, login: text(fieldOf(user, "login")), type: text(fieldOf(user, "type")), body: text(fieldOf(pullRequest, "body")) };
 }
 
 function fieldOf(value: unknown, name: string): unknown {

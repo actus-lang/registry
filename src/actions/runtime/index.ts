@@ -1,6 +1,6 @@
 export { readCheckout } from "./checkout-tree.js";
 export type { CheckoutScope } from "./checkout-tree.js";
-export { pullRequestNumberOfQueueBranch, readPullRequestAuthorId, readQueuedPullRequestNumber } from "./event.js";
+export { pullRequestNumberOfQueueBranch, readPullRequestAuthorId, readPullRequestDetails, readQueuedPullRequestNumber } from "./event.js";
 export { inputVariable, readInput, requireInput } from "./inputs.js";
 export type { ActionEnvironment } from "./inputs.js";
 export { appendSummary, setOutput } from "./job-output.js";
