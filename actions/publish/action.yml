@@ -1,0 +1,36 @@
+name: Publish a package to the Actus registry
+description: >-
+  Publishes the package in the working directory from GitHub Actions without a stored secret
+  (ADR-0143 [P7]). It runs `actus publish --package <owner>/<name> --out <dir>` to build the index
+  line and the provenance record, asks GitHub for an OpenID Connect token for the registry, sends the
+  publication to the registry service, and waits for the outcome. The job needs `id-token: write`.
+inputs:
+  package:
+    description: The package to publish, as <owner>/<name>.
+    required: true
+  service:
+    description: The address of the registry service (https).
+    required: false
+    default: https://registry.actus-lang.org
+  actus:
+    description: Path of the actus binary. Default is actus on PATH.
+    required: false
+    default: actus
+  directory:
+    description: The directory of the package below the workspace. Empty is the workspace root. The tag must be <directory>/v<version>.
+    required: false
+    default: ""
+  wait:
+    description: "true waits until the version is published or refused; false returns once the service accepted it."
+    required: false
+    default: "true"
+outputs:
+  id:
+    description: The number of the publication (the pull request of the registry index).
+  state:
+    description: "published, refused or failed; accepted when wait is false or the time to wait is up."
+  url:
+    description: The download address of the archive when published, otherwise the pull request.
+runs:
+  using: node24
+  main: dist/index.mjs

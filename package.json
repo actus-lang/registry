@@ -14,7 +14,7 @@
     "lint": "eslint .",
     "check": "npm run build && npm run test && npm run lint",
     "bundle:worker": "esbuild src/service/worker.ts --bundle --platform=neutral --target=es2022 --format=esm --main-fields=module,main --conditions=workerd,worker,browser --external:node:crypto --outfile=dist/worker.mjs --log-level=warning",
-    "bundle": "esbuild verify=src/actions/verify/main.ts rebuild=src/actions/rebuild/main.ts upload=src/actions/upload/main.ts copy=src/actions/copy/main.ts --bundle --platform=node --target=node24 --format=esm --outdir=actions --entry-names=[name]/dist/index --out-extension:.js=.mjs --log-level=warning"
+    "bundle": "esbuild verify=src/actions/verify/main.ts rebuild=src/actions/rebuild/main.ts upload=src/actions/upload/main.ts copy=src/actions/copy/main.ts publish=src/actions/publish/main.ts --bundle --platform=node --target=node24 --format=esm --outdir=actions --entry-names=[name]/dist/index --out-extension:.js=.mjs --log-level=warning"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
