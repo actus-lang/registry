@@ -3,8 +3,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { encodeUtf8 } from "../../src/bytes/index.js";
-import { DirectoryStore, type NamedStore } from "../../src/stores/index.js";
+import { DirectoryStore, S3Store, type NamedStore } from "../../src/stores/index.js";
 import { planUpload, runUpload } from "../../src/upload/index.js";
+import { FakeFetch } from "../fake-fetch.js";
 import { RecordingStore } from "../recording-store.js";
 import { ARCHIVE_BYTES, ARCHIVE_KEY, CONFIG_JSON, appendedVersion } from "./upload-fixtures.js";
 
@@ -81,6 +82,18 @@ describe("runUpload checks", () => {
     const report = await upload(named);
     expect(report.writes.find((write) => write.store === "first" && write.key === ARCHIVE_KEY)?.outcome).toBe("already-present");
     expect(await plain[0]?.has("index/work/wire")).toBe(true);
+  });
+
+  it("accepts an archive an R2 bucket lock refuses with 409 when the stored bytes are the same", async () => {
+    const lock = `<Error><Code>ObjectLockedByBucketPolicy</Code><Message>The object is locked by the bucket policy.</Message></Error>`;
+    const http = new FakeFetch((request) => {
+      if (request.method === "GET") return new Response(ARCHIVE_BYTES, { status: 200 });
+      return request.headers.has("if-none-match") ? new Response(lock, { status: 409 }) : new Response(null, { status: 200 });
+    });
+    const s3 = new S3Store({ endpoint: "https://acct.r2.cloudflarestorage.com", bucket: "b", accessKeyId: "A", secretAccessKey: "s", fetch: http.fetch });
+    const report = await upload([{ name: "r2", store: s3 }]);
+    expect(report.writes.find((write) => write.key === ARCHIVE_KEY)?.outcome).toBe("already-present");
+    expect(http.requests.some((request) => request.method === "PUT" && request.url.endsWith("config.json"))).toBe(true);
   });
 
   it("refuses an existing archive with other bytes and writes no index", async () => {

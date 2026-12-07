@@ -723,7 +723,12 @@ var S3Store = class {
   options;
   client;
   base;
-  /** A conditional PUT (`If-None-Match: *`): the bucket refuses to replace an existing archive with 412. */
+  /**
+   * A conditional PUT (`If-None-Match: *`). An archive that already exists is `ArchiveExistsError`
+   * in both ways a bucket refuses it: 412 (the precondition failed) and 409 with the S3 error code
+   * `ObjectLockedByBucketPolicy` (Cloudflare R2 answers so for an object under a bucket lock rule,
+   * before it looks at the precondition). Any other 409 is an ordinary failure.
+   */
   async putArchive(key, bytes) {
     const response = await this.send("PUT", key, bytes, {
       "Content-Type": "application/x-tar",
@@ -731,6 +736,7 @@ var S3Store = class {
       "If-None-Match": "*"
     });
     if (response.status === 412) throw new ArchiveExistsError(key);
+    if (response.status === 409 && await isLockedByBucketPolicy(response)) throw new ArchiveExistsError(key);
     await expectOk(response, "PUT", key);
   }
   async putFile(key, bytes) {
@@ -757,6 +763,10 @@ var S3Store = class {
     return this.options.fetch(await this.client.sign(`${this.base}/${path}`, init));
   }
 };
+async function isLockedByBucketPolicy(response) {
+  const code = /<Code>\s*([^<]*?)\s*<\/Code>/.exec(await response.clone().text())?.[1];
+  return code === "ObjectLockedByBucketPolicy";
+}
 async function expectOk(response, method, key) {
   if (response.ok) return;
   const text = method === "HEAD" ? "" : await response.text();
