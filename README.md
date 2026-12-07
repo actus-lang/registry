@@ -87,8 +87,19 @@ Inputs and outputs are in each `action.yml`. A step that builds someone else's p
 reduced environment (`PATH`, `HOME`, locale and a few more): the token and the inputs of the
 action never reach `actus publish`, which runs the tests of the package.
 
+`verify` sorts a pull request by the paths it changes (added, changed or deleted):
+
+- **Maintenance**: it changes nothing under `index/`, `owners/`, `accounts/`, `sources/` or
+  `provenance/`. There is no publication, so `verify` passes with no finding and says so in the
+  summary. The output `kind` is `maintenance`. A maintainer reviews it before the merge; the
+  repository rules enforce that, not `verify`. An empty change is maintenance too.
+- **Publication**: it changes those directories and nothing else. The rules above apply, and
+  `kind` is `publication`.
+- **Mixed**: it changes those directories and also anything else, such as a workflow or the
+  README. It is refused, so a publication can never carry a workflow change.
+
 `verify` reads the whole head checkout, not only the registry files, so that a changed workflow
-or README is a finding (`PATH_NOT_ALLOWED`). The other actions read only `config.json`,
+or README next to a publication is a finding (`PATH_NOT_ALLOWED`). The other actions read only `config.json`,
 `stores.json`, `index/`, `owners/`, `accounts/`, `sources/` and `provenance/`. Every reader refuses
 a symbolic link.
 

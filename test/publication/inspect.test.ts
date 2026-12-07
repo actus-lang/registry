@@ -276,3 +276,42 @@ describe("account and source records", () => {
     expect(codes).toEqual(["SOURCE_RECORD_MISSING"]);
   });
 });
+
+describe("maintenance pull requests", () => {
+  const base = { ...firstPublication().base, "stores.json": "{}\n" };
+  const maintenance = (change: (head: Files) => void) => {
+    const head = { ...base };
+    change(head);
+    return inspectPublication(treeOf(base), treeOf(head));
+  };
+
+  it.each([
+    ["a workflow change", (head: Files) => (head[".github/workflows/verify.yml"] = "name: other\n")],
+    ["a README change", (head: Files) => (head["README.md"] = "changed\n")],
+    ["config.json and stores.json", (head: Files) => { head["config.json"] = "{}\n"; head["stores.json"] = "[]\n"; }],
+    ["a deleted workflow", (head: Files) => delete head[".github/workflows/verify.yml"]],
+    ["an empty diff", () => undefined],
+  ])("passes %s as maintenance with no finding", (_name, change) => {
+    const result = maintenance(change);
+    expect(result.kind).toBe("maintenance");
+    expect(result.findings).toEqual([]);
+    expect(result.publication).toBeUndefined();
+  });
+
+  it("refuses a publication with a README change", () => {
+    const result = inspect(firstPublication(), (head) => (head["README.md"] = "changed\n"));
+    expect(result.kind).toBe("publication");
+    expect(result.findings.map((entry) => entry.code)).toEqual(["PATH_NOT_ALLOWED"]);
+    expect(result.findings[0]?.path).toBe("README.md");
+  });
+
+  it("refuses a publication with a deleted workflow", () => {
+    expect(codesOf(firstPublication(), (head, base) => { base[".github/workflows/verify.yml"] = "x\n"; delete head[".github/workflows/verify.yml"]; })).toEqual(["PATH_DELETED"]);
+  });
+
+  it("still asks for an index line when only an owners file changes", () => {
+    const result = maintenance((head) => (head["owners/other"] = "wire\n"));
+    expect(result.kind).toBe("publication");
+    expect(result.findings.map((entry) => entry.code)).toEqual(["NO_PUBLICATION"]);
+  });
+});

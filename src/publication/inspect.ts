@@ -24,7 +24,14 @@ export interface Publication {
   readonly bindingIsNew: boolean;
 }
 
+/**
+ * What a pull request is, by the paths it changes: a `publication` changes at least one path
+ * under the record directories; a `maintenance` change touches none of them.
+ */
+export type PullRequestKind = "publication" | "maintenance";
+
 export interface Inspection {
+  readonly kind: PullRequestKind;
   /** Findings in a fixed order: paths, publication count, index file, then the files of the publication. */
   readonly findings: readonly Finding[];
   /** Present only when there are no findings. */
@@ -56,7 +63,7 @@ function checkUnrelated(changes: TreeChanges, line: IndexLine): Finding[] {
     .map((path) => finding("UNRELATED_CHANGE", `${path} is not part of the publication of ${line.name} ${line.version}`, { path }));
 }
 
-function checkPublicationFiles(base: FileTree, head: FileTree, line: IndexLine): Inspection {
+function checkPublicationFiles(base: FileTree, head: FileTree, line: IndexLine): Omit<Inspection, "kind"> {
   const { owner, packageName, version } = line;
   const { owners: ownersPath, account: accountPath, source: sourcePath, provenance: provenancePath } = relatedPaths(line);
   const owners = checkOwnersAppend({ path: ownersPath, packageName, base: base.get(ownersPath), head: head.get(ownersPath) });
@@ -91,26 +98,31 @@ function checkPublicationFiles(base: FileTree, head: FileTree, line: IndexLine):
   return { findings, publication };
 }
 
+function changesRecords(changes: TreeChanges): boolean {
+  return [...changes.added, ...changes.modified, ...changes.deleted].some((path) => classifyPath(path).kind !== "outside");
+}
+
 /**
  * Every rule that needs only the two trees (ADR-0142 [O6], [O8], [O9], [O10]; one
  * publication per pull request). It reads no network.
  */
 export function inspectPublication(base: FileTree, head: FileTree): Inspection {
   const changes = diffTrees(base, head);
+  if (!changesRecords(changes)) return { kind: "maintenance", findings: [] };
   const findings = checkChangedPaths(changes);
   const indexFiles = touchedIndexFiles(changes);
   if (indexFiles.length !== 1) {
     const code = indexFiles.length === 0 ? "NO_PUBLICATION" : "MULTIPLE_PUBLICATIONS";
     const message = `a pull request publishes exactly one version; this one changes ${indexFiles.length} index files`;
-    return { findings: [...findings, finding(code, message)] };
+    return { kind: "publication", findings: [...findings, finding(code, message)] };
   }
   const [indexPath = ""] = indexFiles;
   const [, owner = "", packageName = ""] = indexPath.split("/");
   const append = checkIndexAppend({ path: indexPath, owner, packageName, base: base.get(indexPath), head: head.get(indexPath) ?? new Uint8Array(0) });
   const afterIndex = [...findings, ...append.findings];
-  if (append.line === undefined) return { findings: afterIndex };
+  if (append.line === undefined) return { kind: "publication", findings: afterIndex };
   const unrelated = checkUnrelated(changes, append.line);
   const files = checkPublicationFiles(base, head, append.line);
   const all = [...afterIndex, ...unrelated, ...files.findings];
-  return all.length === 0 && files.publication ? { findings: all, publication: files.publication } : { findings: all };
+  return all.length === 0 && files.publication ? { kind: "publication", findings: all, publication: files.publication } : { kind: "publication", findings: all };
 }
