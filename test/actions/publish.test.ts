@@ -14,6 +14,7 @@ beforeEach(() => root.create());
 afterEach(() => root.remove());
 
 const SERVICE = "https://registry.example";
+const CONFIG_URL = "https://packages.example/config.json";
 const JWT = "header.payload.signature";
 const REQUEST_TOKEN = "request-token-secret";
 const OIDC_ENV = { ACTIONS_ID_TOKEN_REQUEST_URL: "https://token.actions.example/id?api=1", ACTIONS_ID_TOKEN_REQUEST_TOKEN: REQUEST_TOKEN };
@@ -22,9 +23,12 @@ const OIDC_ENV = { ACTIONS_ID_TOKEN_REQUEST_URL: "https://token.actions.example/
 class FakeActus implements ProcessRunner {
   readonly commands: ProcessCommand[] = [];
   failure: string | undefined;
+  /** What `actus --version` prints. */
+  versionOutput = "actus 0.5.1\n";
 
   async run(command: ProcessCommand): Promise<string> {
     this.commands.push(command);
+    if (command.args[0] === "--version") return this.versionOutput;
     if (this.failure !== undefined) throw new Error(`actus publish failed: ${this.failure}`);
     const output = command.args[command.args.indexOf("--out") + 1] ?? "";
     await mkdir(join(output, "index/work"), { recursive: true });
@@ -41,6 +45,8 @@ interface Harness {
   readonly masked: string[];
   readonly options: PublishActionOptions;
   clock: number;
+  /** The answer for the registry's config.json. */
+  config: Response;
 }
 
 /** `statuses` are the answers of the status endpoint, one per poll; the last one repeats. */
@@ -49,6 +55,7 @@ function harness(statuses: Response[], post: Response = jsonResponse({ id: 7, ur
   const masked: string[] = [];
   let poll = 0;
   const network = new FakeFetch((request: RecordedRequest) => {
+    if (request.url === CONFIG_URL) return state.config.clone();
     if (request.url.startsWith("https://token.actions.example/")) return jsonResponse({ value: JWT });
     if (request.method === "POST") return post;
     const answer = statuses[Math.min(poll, statuses.length - 1)] ?? new Response("none", { status: 500 });
@@ -60,11 +67,13 @@ function harness(statuses: Response[], post: Response = jsonResponse({ id: 7, ur
     network,
     masked,
     clock: 0,
+    config: jsonResponse({ dl: "https://packages.example/{owner}/{name}/{version}.tar" }),
     options: {
       package: "work/wire",
       service: SERVICE,
       actusBinary: "/opt/actus",
       workingDirectory: "/work/package",
+      registryConfigUrl: CONFIG_URL,
       temporaryRoot: root.path,
       childEnvironment: { PATH: "/usr/bin" },
       wait: true,
@@ -85,6 +94,34 @@ function harness(statuses: Response[], post: Response = jsonResponse({ id: 7, ur
 
 const published = (): Response => jsonResponse({ state: "published", url: "https://packages.example/archives/work/wire/1.0.0.tar", findings: [] });
 const running = (state = "checking"): Response => jsonResponse({ state, url: "https://github.com/actus-lang/registry-index/pull/7", findings: [] });
+
+describe("the publish action compiler check", () => {
+  const named = (compiler: string): Response => jsonResponse({ dl: "https://packages.example/{owner}/{name}/{version}.tar", compiler });
+  const message = (compiler: string, version: string): string =>
+    `the registry builds with Actus ${compiler}; this workflow runs Actus ${version}; install Actus ${compiler} (config.json of ${CONFIG_URL} names it)`;
+
+  it("fails at once, before actus publish and the service, when the versions differ", async () => {
+    const world = harness([published()]);
+    world.config = named("0.5.0");
+    await expect(runPublishAction(world.options)).rejects.toThrow(message("0.5.0", "0.5.1"));
+    expect(world.actus.commands.map((command) => command.args[0])).toEqual(["--version"]);
+    expect(world.network.requests.some((request) => request.method === "POST")).toBe(false);
+  });
+
+  it("publishes when the version of actus is the one the registry names", async () => {
+    const world = harness([published()]);
+    world.config = named("0.5.1");
+    const result = await runPublishAction(world.options);
+    expect(result.passed).toBe(true);
+    expect(world.actus.commands.map((command) => command.args[0])).toEqual(["--version", "publish"]);
+  });
+
+  it("does not check when config.json has no compiler field", async () => {
+    const world = harness([published()]);
+    await runPublishAction(world.options);
+    expect(world.actus.commands.map((command) => command.args[0])).toEqual(["publish"]);
+  });
+});
 
 describe("the publish action", () => {
   it("runs actus without a shell in the working directory, sends the publication and reports published", async () => {
@@ -113,7 +150,7 @@ describe("the publish action", () => {
   it("asks GitHub for the token with the audience of the registry and masks both tokens", async () => {
     const world = harness([published()]);
     await runPublishAction(world.options);
-    const tokenRequest = world.network.requests[0];
+    const tokenRequest = world.network.requests.find((request) => request.url.startsWith("https://token.actions.example/"));
     expect(tokenRequest?.url).toBe("https://token.actions.example/id?api=1&audience=registry.actus-lang.org");
     expect(tokenRequest?.headers.get("authorization")).toBe(`Bearer ${REQUEST_TOKEN}`);
     expect(world.masked).toEqual([REQUEST_TOKEN, JWT]);
@@ -176,11 +213,11 @@ describe("the publish action: refusals", () => {
     await expect(runPublishAction(world.options)).rejects.toThrow("PUBLISHER_NOT_ALLOWED: no");
   });
 
-  it("throws when actus publish fails, before any token request or network call", async () => {
+  it("throws when actus publish fails, before any token request or call to the service", async () => {
     const world = harness([published()]);
     world.actus.failure = "tests failed";
     await expect(runPublishAction(world.options)).rejects.toThrow("tests failed");
-    expect(world.network.requests).toEqual([]);
+    expect(world.network.requests.map((request) => request.url)).toEqual([CONFIG_URL]);
   });
 
   it("throws after repeated failures of the status request", async () => {

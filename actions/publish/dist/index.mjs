@@ -306,6 +306,37 @@ async function requestWorkflowToken(env, fetchFunction, mask = (secret) => maskS
 import { mkdtemp, rm } from "node:fs/promises";
 import { join as join2 } from "node:path";
 
+// src/actions/publish/compiler-check.ts
+var VERSION2 = /\d+\.\d+\.\d+[0-9A-Za-z.+-]*/;
+async function registryCompiler(configUrl, fetcher) {
+  try {
+    const response = await fetcher(configUrl);
+    if (!response.ok) return void 0;
+    const config = await response.json();
+    if (typeof config !== "object" || config === null) return void 0;
+    const compiler = config["compiler"];
+    return typeof compiler === "string" && compiler !== "" ? compiler : void 0;
+  } catch {
+    return void 0;
+  }
+}
+async function checkCompilerVersion(options) {
+  const compiler = await registryCompiler(options.configUrl, options.fetch);
+  if (compiler === void 0) return;
+  const output = await options.runner.run({
+    file: options.actusBinary,
+    args: ["--version"],
+    cwd: options.workingDirectory,
+    env: options.childEnvironment,
+    label: "actus --version"
+  });
+  const firstLine = output.split("\n", 1)[0] ?? "";
+  const version = VERSION2.exec(firstLine)?.[0] ?? firstLine.trim();
+  if (version !== compiler) {
+    throw new Error(`the registry builds with Actus ${compiler}; this workflow runs Actus ${version}; install Actus ${compiler} (config.json of ${options.configUrl} names it)`);
+  }
+}
+
 // src/actions/publish/service-client.ts
 var FINAL_STATES = ["published", "refused", "failed"];
 function isFinalState(state) {
@@ -432,6 +463,7 @@ async function runPublishAction(options) {
   const { owner, name } = splitPackage(options.package);
   const output = await mkdtemp(join2(options.temporaryRoot, "publish-"));
   try {
+    await checkCompilerVersion({ ...options, configUrl: options.registryConfigUrl, actusBinary: options.actusBinary });
     await options.runner.run({
       file: options.actusBinary,
       args: ["publish", "--package", options.package, "--out", output],
@@ -452,6 +484,7 @@ async function runPublishAction(options) {
 
 // src/actions/publish/environment.ts
 var DEFAULT_SERVICE = "https://registry.actus-lang.org";
+var REGISTRY_CONFIG_URL = "https://packages.actus-lang.org/config.json";
 var POLL_INTERVAL_MILLISECONDS = 5e3;
 var WAIT_MILLISECONDS = 20 * 60 * 1e3;
 function serviceAddress(env) {
@@ -480,6 +513,7 @@ async function publishFromEnvironment(env) {
     actusBinary: actus.includes("/") ? resolve(actus) : actus,
     workingDirectory,
     temporaryRoot: env["RUNNER_TEMP"] ?? tmpdir(),
+    registryConfigUrl: REGISTRY_CONFIG_URL,
     childEnvironment: childEnvironment(rebuildEnvironment(env)),
     wait: waitFlag(env),
     runner: new ExecProcessRunner(),
