@@ -25,6 +25,7 @@ export const SERVICE_ERROR_CODES = [
   "UPSTREAM_FAILED",
   "AUTO_MERGE_FAILED",
   "INTERNAL",
+  "LOGIN_NOT_CONFIGURED",
 ] as const;
 
 export type ServiceErrorCode = (typeof SERVICE_ERROR_CODES)[number];

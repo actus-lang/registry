@@ -6,17 +6,17 @@ export type PublicationState = "checking" | "refused" | "merging" | "publishing"
 export interface PublicationFacts {
   readonly pullRequest: PullRequestInfo;
   readonly check: CheckRunInfo | undefined;
-  /** The `publish` run of the merge commit, once there is a merge commit. */
+  /** The `publish` run of the merge commit, once there is a merge commit; not read when the archive already answers. */
   readonly publishRun: WorkflowRunInfo | undefined;
-  /** True when the archive answers at its download URL. */
+  /** True when the archive answers at its download URL; after the merge this decides before any run does. */
   readonly archiveAvailable: boolean;
 }
 
 function afterMerge(facts: PublicationFacts): PublicationState {
+  if (facts.archiveAvailable) return "published";
   const run = facts.publishRun;
   if (run?.status !== "completed") return "publishing";
-  if (run.conclusion !== "success") return "failed";
-  return facts.archiveAvailable ? "published" : "publishing";
+  return run.conclusion === "success" ? "publishing" : "failed";
 }
 
 /**

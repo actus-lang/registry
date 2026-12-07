@@ -1,6 +1,6 @@
 import type { ServiceDependencies } from "./dependencies.js";
 import type { Env } from "./env.js";
-import { errorResponse } from "./json-response.js";
+import { errorResponse, jsonResponse } from "./json-response.js";
 import { publish } from "./publish/index.js";
 import type { RequestContext } from "./request-context.js";
 import { ServiceError } from "./service-error.js";
@@ -13,9 +13,22 @@ function methodNotAllowed(allowed: string): ServiceError {
   return new ServiceError(405, "METHOD_NOT_ALLOWED", `this address answers ${allowed} only`, { allow: allowed });
 }
 
+/** `GET /v1/login`: the public client id of the registry GitHub App, which `actus login` needs to start the device flow. */
+function loginAnswer(env: Env): Response {
+  const clientId = env.GITHUB_CLIENT_ID;
+  if (clientId === undefined || clientId === "") {
+    throw new ServiceError(503, "LOGIN_NOT_CONFIGURED", "the service has no GitHub client id; sign-in is not available");
+  }
+  return jsonResponse({ github_client_id: clientId });
+}
+
 async function route(request: Request, env: Env, dependencies: ServiceDependencies, context: RequestContext): Promise<Response> {
   const { pathname } = new URL(request.url);
   const method = request.method;
+  if (pathname === "/v1/login") {
+    if (method !== "GET") throw methodNotAllowed("GET");
+    return loginAnswer(env);
+  }
   if (pathname === "/v1/sessions") {
     if (method === "POST") return createSession(request, dependencies, context);
     if (method === "DELETE") return revokeSession(request, dependencies, context);

@@ -15,6 +15,8 @@ repository without listing anyone. The pull request that the service opens ends 
 `Publisher: github-workflow:<repository id>`, and the check `verify` takes the publisher from that
 line (ADR-0143 [P12]).
 
+Before it builds anything, the action reads `config.json` of the registry (`https://packages.actus-lang.org/config.json`) and stops at once, naming both versions, when its `compiler` field differs from the version that `<actus> --version` prints, because `verify` compares the index line, which records the compiler, byte for byte.
+
 The job needs `permissions: id-token: write`. Without it the action stops with a message that says
 so.
 

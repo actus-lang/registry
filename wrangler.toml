@@ -22,6 +22,8 @@ watch_dir = "src"
 
 [vars]
 INDEX_REPOSITORY = "actus-lang/registry-index"
+# The public client id of the actus-registry GitHub App (not a secret); GET /v1/login hands it to `actus login`.
+GITHUB_CLIENT_ID = "Iv23liWYR3hdPf6CyVmW"
 # The audience that the OpenID Connect token of a workflow must name ([P7]); the publish action asks for it.
 OIDC_AUDIENCE = "registry.actus-lang.org"
 

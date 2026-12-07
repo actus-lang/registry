@@ -102,6 +102,16 @@ describe("GET /v1/publications/{number}", () => {
     expect(answer.body["state"]).toBe("failed");
   });
 
+  it("is published when the archive answers, although the latest publish run attempt failed", async () => {
+    const answer = await statusOf({ pullRequest: MERGED, publishRun: { status: "completed", conclusion: "failure" }, archiveStatus: 200 });
+    expect(answer.body).toEqual({ state: "published", url: ARCHIVE, findings: [] });
+  });
+
+  it("is failed when the publish run failed and the archive does not answer", async () => {
+    const answer = await statusOf({ pullRequest: MERGED, publishRun: { status: "completed", conclusion: "failure" }, archiveStatus: 404 });
+    expect(answer.body["state"]).toBe("failed");
+  });
+
   it("answers 404 for a pull request that is not a publication, one that does not exist, and a bad number", async () => {
     const other = await statusOf({ pullRequest: { ...OPEN, headRef: "fix/typo" } });
     expect(other.status).toBe(404);

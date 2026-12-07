@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { isOwnerName, isPackageName } from "../../index/index.js";
 import type { ProcessRunner } from "../../rebuild/index.js";
 import { type ActionResult, markdownText } from "../runtime/index.js";
+import { checkCompilerVersion } from "./compiler-check.js";
 import { type PublicationOutcome, isFinalState, readPublication, sendPublication } from "./service-client.js";
 import { readPublicationFiles } from "./read-publication-files.js";
 
@@ -16,6 +17,8 @@ export interface PublishActionOptions {
   readonly workingDirectory: string;
   /** A directory in which a temporary output directory is made. */
   readonly temporaryRoot: string;
+  /** The address of the registry's `config.json`, whose `compiler` field the workflow's Actus must match. */
+  readonly registryConfigUrl: string;
   /** The environment of the `actus` child: no `GIT_*`, no token of the runner. */
   readonly childEnvironment: Readonly<Record<string, string>>;
   /** True: wait for the outcome. False: return once the service accepted the publication. */
@@ -92,6 +95,7 @@ export async function runPublishAction(options: PublishActionOptions): Promise<A
   const { owner, name } = splitPackage(options.package);
   const output = await mkdtemp(join(options.temporaryRoot, "publish-"));
   try {
+    await checkCompilerVersion({ ...options, configUrl: options.registryConfigUrl, actusBinary: options.actusBinary });
     await options.runner.run({
       file: options.actusBinary,
       args: ["publish", "--package", options.package, "--out", output],

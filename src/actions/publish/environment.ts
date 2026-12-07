@@ -6,6 +6,7 @@ import { requestWorkflowToken } from "./oidc-token.js";
 import { runPublishAction } from "./run.js";
 
 const DEFAULT_SERVICE = "https://registry.actus-lang.org";
+const REGISTRY_CONFIG_URL = "https://packages.actus-lang.org/config.json";
 const POLL_INTERVAL_MILLISECONDS = 5_000;
 const WAIT_MILLISECONDS = 20 * 60 * 1000;
 
@@ -40,6 +41,7 @@ export async function publishFromEnvironment(env: ActionEnvironment): Promise<Ac
     actusBinary: actus.includes("/") ? resolve(actus) : actus,
     workingDirectory,
     temporaryRoot: env["RUNNER_TEMP"] ?? tmpdir(),
+    registryConfigUrl: REGISTRY_CONFIG_URL,
     childEnvironment: childEnvironment(rebuildEnvironment(env)),
     wait: waitFlag(env),
     runner: new ExecProcessRunner(),

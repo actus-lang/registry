@@ -22,12 +22,9 @@ async function archiveAnswers(dependencies: ServiceDependencies, url: string): P
 async function collectFacts(pullRequest: PullRequestInfo, dependencies: ServiceDependencies): Promise<PublicationFacts & { archive?: string }> {
   const check = await dependencies.github.getCheckRun(pullRequest.headSha, CHECK_NAME);
   if (pullRequest.mergeCommit === undefined) return { pullRequest, check, publishRun: undefined, archiveAvailable: false };
-  const publishRun = await dependencies.github.getWorkflowRun(pullRequest.mergeCommit, PUBLISH_WORKFLOW);
-  if (publishRun?.status !== "completed" || publishRun.conclusion !== "success") {
-    return { pullRequest, check, publishRun, archiveAvailable: false };
-  }
   const archive = await archiveUrl(dependencies.github, pullRequest.title);
   const archiveAvailable = archive !== undefined && (await archiveAnswers(dependencies, archive));
+  const publishRun = archiveAvailable ? undefined : await dependencies.github.getWorkflowRun(pullRequest.mergeCommit, PUBLISH_WORKFLOW);
   return { pullRequest, check, publishRun, archiveAvailable, ...(archive === undefined ? {} : { archive }) };
 }
 
