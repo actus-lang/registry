@@ -108,9 +108,9 @@ and commit the result after every change of `src/`.
 `workflows/copy.yml`, `CODEOWNERS`, `stores.json` and `config.json`. `config.json` has an extra
 field `compiler`, the version of the registry compiler (ADR-0142 [O15]); compilers ignore it.
 [`docs/operations.md`](docs/operations.md) is the runbook: set-up of step 4, the repair of a store
-and adding a second store. The compiler release that has `actus publish --package` does not exist
-yet, so the templates have placeholders for its version, its `sha256` and the commit id of this
-repository.
+and adding a second store. The templates pin Actus 0.5.0, the first release with the provenance of
+`actus publish --package`, by version and `sha256`; the commit id of this repository is the one
+placeholder, `<REGISTRY_SHA>`, filled in when the index repository is set up.
 
 ## Record forms
 

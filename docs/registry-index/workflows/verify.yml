@@ -24,9 +24,9 @@ concurrency:
 
 env:
   # The registry compiler, pinned in this one place (ADR-0142 [O15]); it must be the value of
-  # "compiler" in config.json. Fill both in when the release exists.
+  # "compiler" in config.json. Move both together to a later release.
   ACTUS_VERSION: "0.5.0"
-  ACTUS_SHA256: "<fill in at release>"
+  ACTUS_SHA256: "372dab0abfb760c36e0f3d29f9624072776c1ca774b60e08eb0b463da79960b9"
 
 jobs:
   verify:

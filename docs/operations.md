@@ -20,18 +20,19 @@ and keeps the archive as a workflow artifact. `upload` holds the store keys. It 
 code and no `actus`. It checks the `sha256` of each archive against the merged index line and then
 writes to the stores.
 
-## The registry compiler is not released yet
+## The registry compiler
 
-The workflows install the pinned `actus` from a release of `actus-lang/actus`. The release that has
-`actus publish --package` (ADR-0142 step 2) is planned as 0.5.0 and does not exist yet. The
-templates therefore hold two placeholders:
+The workflows install the pinned `actus` from a release of `actus-lang/actus`. The first release
+that has `actus publish --package` with provenance (ADR-0142 step 2) is 0.5.0, and the templates
+pin it:
 
 - `ACTUS_VERSION: "0.5.0"` in `verify.yml` and `publish.yml`, and `"compiler": "0.5.0"` in
   `config.json`. They must be equal. A test of this repository checks the templates.
-- `ACTUS_SHA256: "<fill in at release>"`. Until it is filled in, the install step fails on purpose.
+- `ACTUS_SHA256` in both workflows: the `sha256` of
+  `actus-0.5.0-x86_64-unknown-linux-gnu.tar.xz`, copied from the `SHA256SUMS` file of the release.
 
-When the release exists, copy the `sha256` of `actus-<version>-x86_64-unknown-linux-gnu.tar.xz`
-from the `SHA256SUMS` file of the release. Do not type it from memory. Write it in both workflows.
+To move to a later release, change the three versions together and copy the new `sha256` from the
+`SHA256SUMS` file of that release. Do not type it from memory.
 Moving the pin is a pull request. It never changes a line that is published.
 
 The same holds for `<REGISTRY_SHA>` in the `uses:` lines: put the full commit id of a tagged release
@@ -45,7 +46,8 @@ Do these in order. Nothing is public until the last one.
 
 1. Create `actus-lang/registry-index`, public, with `main` as the default branch.
 2. Create the team `registry-maintainers` in the organization.
-3. Commit these files to `main`, with the placeholders filled in:
+3. Commit these files to `main`, with `<REGISTRY_SHA>` replaced by the commit id of a tagged
+   release of this repository:
    `.github/workflows/verify.yml`, `.github/workflows/publish.yml`,
    `.github/workflows/copy.yml`, `.github/CODEOWNERS`, `config.json` and `stores.json`.
    The first push creates the branch, so `publish` fails for it (`github.event.before` is all
@@ -96,7 +98,7 @@ Do these in order. Nothing is public until the last one.
 
 ### 4. A dry run
 
-1. Fill in the placeholders, as above.
+1. Replace `<REGISTRY_SHA>`, as above.
 2. Open a pull request that publishes a test package from a repository you own. Check that `verify`
    passes and that its summary says so.
 3. Open a pull request that breaks one rule, for example a changed README. Check that `verify`
