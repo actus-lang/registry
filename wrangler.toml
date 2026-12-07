@@ -1,0 +1,37 @@
+# The Cloudflare Worker of the publishing service (ADR-0143 [P6]). Nothing here is deployed yet:
+# docs/service.md says how the owner sets it up.
+
+name = "actus-registry"
+# The Worker is the bundle of src/service/worker.ts. `npm run bundle:worker` makes it; the
+# `[build]` command below makes it on every `wrangler deploy` and `wrangler dev`, so the bundle is
+# not committed (dist/ is ignored). The bundle imports node:crypto for one checksum helper that the
+# service does not call; `nodejs_compat` lets the runtime resolve it.
+main = "dist/worker.mjs"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat"]
+
+# No *.workers.dev address: the service is reached at its own host only.
+workers_dev = false
+
+[build]
+command = "npm run bundle:worker"
+watch_dir = "src"
+
+# The host of the service. Add the zone actus-lang.org to Cloudflare first, then uncomment.
+# routes = [{ pattern = "registry.actus-lang.org", custom_domain = true }]
+
+[vars]
+INDEX_REPOSITORY = "actus-lang/registry-index"
+# The audience that the OpenID Connect token of a workflow must name ([P7]); the publish action asks for it.
+OIDC_AUDIENCE = "registry.actus-lang.org"
+
+# Secrets are not in this file. Set each with `npx wrangler secret put <NAME>`:
+#   GITHUB_APP_ID               the numeric id of the registry GitHub App
+#   GITHUB_APP_PRIVATE_KEY      its private key, converted to PKCS#8 (BEGIN PRIVATE KEY)
+#   GITHUB_APP_INSTALLATION_ID  the id of its installation on actus-lang/registry-index
+
+[[d1_databases]]
+binding = "DB"
+database_name = "actus-registry"
+# Replace with the id that `npx wrangler d1 create actus-registry` prints.
+database_id = "00000000-0000-0000-0000-000000000000"
