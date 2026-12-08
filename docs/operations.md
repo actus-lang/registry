@@ -22,10 +22,31 @@ the README or `CODEOWNERS`. `verify` passes it with the sentence "No publication
 change." and it is merged only after a maintainer's review. A pull request that mixes a
 publication with such a file is refused.
 
+A yank is a pull request that changes only the `yanked` value of one line of one file
+`index/<owner>/<name>` (ADR-0145). `verify` sorts it as the kind `yank` (the output `kind` is `yank`
+and the summary says "Yank check passed"), checks that its publisher is the owner account of the
+package and builds nothing. The service of the registry opens it for `actus yank`; a person can
+also open it by hand. A pull request that changes `yanked` together with anything else is refused
+with `YANK_NOT_ALONE`. The kinds of `verify` are `publication`, `yank` and `maintenance`.
+
 After the merge, `publish` runs two jobs. `rebuild` has no secrets. It builds the new version again
 and keeps the archive as a workflow artifact. `upload` holds the store keys. It runs no package
 code and no `actus`. It checks the `sha256` of each archive against the merged index line and then
-writes to the stores.
+writes to the stores. After the upload step, the step `catalog` of the same job writes
+`search.json` (ADR-0144 [S2], [S3]) to every store, beside `config.json`: the catalog of the
+registry, `{"version":1,"packages":[...]}`, built from `index/` and `provenance/` of the merged
+index and nothing else. It reads no archive and runs no package code. A package appears with its
+newest version that is not yanked and not a pre-release (else the newest that is not yanked), its
+`description`, `runtime` and `effects`, every version that is not yanked oldest first, and the
+`repository` of the newest provenance record; a package with no version that is not yanked is
+absent. It is written on every push to `main`, so it follows a publication and a yank alike, and it
+is served at `https://packages.actus-lang.org/search.json`. The catalog is a convenience; the index
+stays the source of truth.
+
+A push that only yanks a version (or takes a yank back) changes one index line and publishes no
+version (ADR-0145 [Y4]): `rebuild` builds nothing, `upload` writes no archive, only the changed
+`index/<owner>/<name>` file and `config.json`, and `catalog` writes `search.json` again, so the
+version leaves or returns to `versions`.
 
 ## The registry compiler
 
@@ -84,8 +105,8 @@ Do these in order. Nothing is public until the last one.
 3. Add the custom domain `packages.actus-lang.org` to the bucket. Check that the DNS record and the
    certificate are active.
 4. Turn the `r2.dev` public address off.
-5. Set the cache rules: `archives/` immutable with a long lifetime, `index/`, `owners/` and
-   `config.json` with a short lifetime.
+5. Set the cache rules: `archives/` immutable with a long lifetime, `index/`, `owners/`,
+   `config.json` and `search.json` with a short lifetime.
 6. Create an API token that is scoped to this one bucket, with object read and write, and nothing
    else. Note the access key id and the secret. They are shown once.
 7. Set `endpoint` in `stores.json` to `https://<account-id>.r2.cloudflarestorage.com` and
@@ -143,7 +164,8 @@ source of truth for the index files. The archives come from another store, or fr
 3. Index files. Run the `upload` action with an empty directory as `before`, the merged index as
    `after`, and a directory holding every archive at its archive key as `archives`. It plans every
    line of the index, checks every `sha256` and writes every archive that is missing, then every
-   `index/` file, every `owners/` file and `config.json`.
+   `index/` file, every `owners/` file and `config.json`. Then run the `catalog` action with the merged
+   index as `after`: it writes `search.json` again from the index alone.
 4. Check. For each line of the index the archive must be in the store with the `sha256` of the
    line. Run `actus add` against the repaired store from a clean directory.
 
@@ -166,7 +188,7 @@ account (ADR-0142 [O14]). The steps are the same for any store with the S3 inter
 3. Add the two secrets to the `registry-storage` environment. The variable names come from the store
    name: the name `b2` gives `REGISTRY_STORE_B2_ACCESS_KEY_ID` and
    `REGISTRY_STORE_B2_SECRET_ACCESS_KEY`. A hyphen in the name becomes an underscore.
-4. Map them in the `env:` of the upload step in `publish.yml`, and of the copy step in `copy.yml`.
+4. Map them in the `env:` of the upload step and of the catalog step in `publish.yml`, and of the copy step in `copy.yml`.
 5. Open one pull request with the three changes. Review it as a change of who holds the keys.
 6. After the merge, run the `copy` workflow with `source` `r2` and `target` `b2`. Read the summary.
    It must say `failed 0`. If an archive failed, repair it first.

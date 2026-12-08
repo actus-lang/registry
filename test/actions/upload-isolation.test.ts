@@ -32,3 +32,12 @@ describe("the upload action holds the store keys", () => {
     expect(nodeModules).toContain("node:child_process");
   });
 });
+
+describe("the catalog action holds the store keys too", () => {
+  it("bundles no package code runner and reads no archive: no rebuild, no verify, no GitHub client, no child process", async () => {
+    const { sources, nodeModules } = await bundledInputs("src/actions/catalog/main.ts");
+    const forbidden = sources.filter((path) => /^src\/(rebuild|verify|github|upload|copy|actions\/(verify|rebuild|copy|upload))\//.test(path));
+    expect(forbidden).toEqual([]);
+    expect(nodeModules.filter((name) => name.includes("child_process"))).toEqual([]);
+  });
+});

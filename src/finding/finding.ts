@@ -38,6 +38,8 @@ export const FINDING_CODES = [
   "TAG_MOVED",
   "REBUILD_FAILED",
   "REBUILD_MISMATCH",
+  "YANK_NOT_ALONE",
+  "YANK_NOT_A_PERSON",
 ] as const;
 
 export type FindingCode = (typeof FINDING_CODES)[number];

@@ -6,6 +6,8 @@ export { parseIndexFile } from "./file.js";
 export type { IndexFileLine } from "./file.js";
 export { parseIndexLine } from "./line.js";
 export type { IndexDependency, IndexLine } from "./line.js";
+export { compareVersions, isPreRelease } from "./version-order.js";
+export { changesYanked, differsOnlyInYanked, setYanked } from "./yanked.js";
 export { parseOwnersFile } from "./owners.js";
 export {
   isChecksum,

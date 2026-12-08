@@ -29,7 +29,7 @@ outputs:
   passed:
     description: "true when the pull request has no finding, else false."
   kind:
-    description: "publication, or maintenance when the pull request changes no path under index/, owners/, accounts/, sources/ or provenance/."
+    description: "publication, yank when the pull request changes only the yanked value of one index line, or maintenance when it changes no path under index/, owners/, accounts/, sources/ or provenance/."
 runs:
   using: node24
   main: dist/index.mjs

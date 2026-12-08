@@ -268,6 +268,29 @@ function parseIndexFile(bytes, packageName) {
   return parsed(lines);
 }
 
+// src/index/yanked.ts
+function readFields(raw) {
+  let json;
+  try {
+    json = JSON.parse(raw);
+  } catch {
+    return void 0;
+  }
+  return typeof json === "object" && json !== null && !Array.isArray(json) ? json : void 0;
+}
+function isYanked(fields) {
+  return fields["yanked"] === true;
+}
+function withoutYanked(fields) {
+  return JSON.stringify(Object.entries(fields).filter(([key]) => key !== "yanked"));
+}
+function differsOnlyInYanked(before, after) {
+  const left = readFields(before);
+  const right = readFields(after);
+  if (left === void 0 || right === void 0) return false;
+  return withoutYanked(left) === withoutYanked(right) && isYanked(left) !== isYanked(right);
+}
+
 // src/source/provenance.ts
 var COMMIT = /^[0-9a-f]{40}$/;
 var DIRECTORY_SEGMENT = /^[A-Za-z0-9._-]+$/;
@@ -614,6 +637,18 @@ function linesOf(tree, path) {
 function requirePath(tree, path, what) {
   if (!tree.has(path)) throw new Error(`the merged tree has no ${what} at ${path}`);
 }
+function yankOf(before, after, path) {
+  const old = linesOf(before, path);
+  const current = linesOf(after, path);
+  if (old.length === 0 || old.length !== current.length) return void 0;
+  const changed = current.filter((entry, position) => entry.line.raw !== old[position]?.line.raw);
+  const [only, ...rest] = changed;
+  const previous = only === void 0 ? void 0 : old[current.indexOf(only)];
+  if (only === void 0 || rest.length > 0 || previous === void 0) return void 0;
+  if (!differsOnlyInYanked(previous.line.raw, only.line.raw)) return void 0;
+  const { owner, packageName, version, yanked } = only.line;
+  return { owner, name: packageName, version, yanked, indexPath: path };
+}
 function newLines(before, after, path) {
   const old = before.get(path);
   const current = after.get(path) ?? new Uint8Array();
@@ -632,7 +667,13 @@ function planUpload(beforeTree, afterTree) {
   if (provenanceChanged !== void 0) throw new Error(`${provenanceChanged} was modified: provenance is written once`);
   const indexPaths = [...changes.added, ...changes.modified].filter((path) => classifyPath(path).kind === "registry" && path.startsWith("index/")).sort();
   const publications = [];
+  const yanks = [];
   for (const indexPath of indexPaths) {
+    const yank = changes.modified.includes(indexPath) ? yankOf(beforeTree, afterTree, indexPath) : void 0;
+    if (yank !== void 0) {
+      yanks.push(yank);
+      continue;
+    }
     for (const line of newLines(beforeTree, afterTree, indexPath)) {
       const ownersPath = `owners/${line.owner}`;
       const provenancePath = `provenance/${line.owner}/${line.packageName}/${line.version}.json`;
@@ -641,7 +682,7 @@ function planUpload(beforeTree, afterTree) {
       publications.push({ owner: line.owner, name: line.packageName, version: line.version, sha256: line.sha256, line, indexPath, ownersPath, provenancePath });
     }
   }
-  return { publications };
+  return { publications, yanks };
 }
 
 // node_modules/aws4fetch/dist/aws4fetch.esm.mjs

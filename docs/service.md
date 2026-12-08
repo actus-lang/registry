@@ -14,11 +14,49 @@ archive and never writes the storage. It proves who publishes and opens a pull r
 | `POST /v1/sessions` | `actus login` sends a GitHub user token (device flow). The service reads the numeric account id from GitHub and answers with a registry token of its own: 32 random bytes, valid 90 days. Only its SHA-256 is stored, in D1. |
 | `DELETE /v1/sessions` | `actus logout` revokes the registry token. |
 | `POST /v1/publications` | The body is the index line and the provenance record. The sender is a registry token, or the OpenID Connect token of a GitHub Actions workflow ([the publish action](publish-from-github-actions.md)). The service checks the form, that the version is new, the publisher, the source binding, the rate limit (10 per hour, 50 per day per account) and that no pull request for the version is open. Then it opens the pull request, puts it in the merge queue (auto-merge) and answers 202 with its number. |
-| `GET /v1/publications/<number>` | The state (`checking`, `refused`, `merging`, `publishing`, `published`, `failed`), the address (the archive when published, else the pull request) and the findings of the check. |
+| `POST /v1/yanks` | Yank a published version, or take the yank back (ADR-0145 [Y2]). Registry token only. See [Yanking](#yanking) below. Answers 202 with the number of the pull request, like a publication. |
+| `GET /v1/publications/<number>` | The state (`checking`, `refused`, `merging`, `publishing`, `published`, `failed`), the address (the archive when published, else the pull request) and the findings of the check. It answers for the pull request of a yank too; see [Yanking](#yanking). |
 
 The pull request body ends with the line `Publisher: github:<account id>` (a registry token) or
 `Publisher: github-workflow:<repository id>` (a workflow). `verify` takes the publisher from it for
 a pull request of the App, so the App must be configured in the verify workflow (below).
+
+## Yanking
+
+`POST /v1/yanks` (ADR-0145 [Y2]) takes `{"name": "<owner>/<name>", "version": "<version>",
+"yanked": true}`, with `false` to take a yank back, and optionally `"reason": "<text>"` of at most
+500 characters. The sender must be a registry token (`actus login`). The token of a GitHub Actions
+workflow is refused with `NOT_A_PERSON`: a yank is always the decision of a person, so a
+compromised workflow can publish at most a new version and never hide the good ones. The checks
+run in this order and the first failure is the answer:
+
+| Code | Status | When |
+| --- | --- | --- |
+| `UNAUTHENTICATED`, `SESSION_EXPIRED`, `OIDC_TOKEN_INVALID` | 401 | as for a publication |
+| `NOT_A_PERSON` | 403 | the token is a workflow's |
+| `BAD_REQUEST` | 400 | the name, the version, `yanked` or `reason` is not in its form, or the reason is longer than 500 characters |
+| `VERSION_NOT_FOUND` | 404 | the package or the version is not in the index on `main` |
+| `NOT_OWNER` | 403 | the account of the token is not the owner account of the package, the id in `accounts/<owner>`. An organisation's `publishers` do not yank: only the owner account does |
+| `ALREADY_YANKED` | 409 | yank requested, the line has `yanked: true` already |
+| `NOT_YANKED` | 409 | undo requested, the line is not yanked |
+| `RATE_LIMITED` | 429 | the limit of publications is reached; yanks count with publications |
+| `PULL_REQUEST_OPEN` | 409 | a pull request of a yank for the same version is open |
+| `AUTO_MERGE_FAILED` | 502 | the pull request was opened but auto-merge could not be turned on |
+
+Otherwise the service opens a pull request as the App on the branch `yank/<owner>-<name>-<version>`
+with the title `fix: yank <owner>/<name> <version>` (`unyank` for an undo). It changes exactly one
+line of `index/<owner>/<name>`: the value of `yanked`, every other byte of the file kept (the
+compiler writes the keys of a line in alphabetical order, compact, so the usual change is the last
+token). The body says what is yanked, quotes the reason when there is one, and ends with
+`Publisher: github:<account id>`. It asks for auto-merge and answers 202 `{"id", "url"}`. The check
+`verify` treats it as the kind `yank` (see the README); after the merge the jobs of `publish` write
+the changed index file and `search.json` to the stores and upload no archive (ADR-0145 [Y4]).
+
+`GET /v1/publications/<number>` answers for such a pull request with the same states and the same
+shape. The pull request of a yank has no archive to wait for, so once it is merged the state is
+`published` at once (the index line on `main` has the new value), and `url` is the address of the
+pull request. A failed check is `refused` with its findings; a pull request closed without a merge
+is `failed`; `publishing` never occurs for a yank.
 
 If the service is down nothing published is lost: a publication by pull request by hand keeps
 working, and a publication the service accepted and could not finish is a pull request that a

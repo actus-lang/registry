@@ -106,3 +106,13 @@ jobs:
         env:
           REGISTRY_STORE_R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           REGISTRY_STORE_R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      # The catalog (ADR-0144 [S2]): search.json, built from index/ and provenance/ of the merged
+      # index. It runs after the upload step, with the same keys, and also after a yank (ADR-0145
+      # [Y4]), which uploads no archive.
+      - name: Write the package catalog
+        uses: actus-lang/registry/actions/catalog@<REGISTRY_SHA>
+        with:
+          after: after
+        env:
+          REGISTRY_STORE_R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          REGISTRY_STORE_R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
