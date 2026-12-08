@@ -29,8 +29,11 @@ export async function checkOwnerAccount(input: IdentityInput): Promise<Finding[]
   return findings;
 }
 
-/** [O7]: a user publishes as itself; an organization lists its publishers. */
-function authorMayPublish(record: AccountRecord, authorId: number): boolean {
+/**
+ * [O7]: a user acts for itself; an organization lists the people who act for it. The same
+ * rule decides who may publish and who may yank (ADR-0145 [Y2], [Y3]).
+ */
+export function mayActForOwner(record: AccountRecord, authorId: number): boolean {
   if (record.kind === "user") return authorId === record.id;
   return record.publishers?.includes(authorId) ?? false;
 }
@@ -40,7 +43,7 @@ function authorMayPublish(record: AccountRecord, authorId: number): boolean {
  */
 export async function checkIdentity(input: IdentityInput): Promise<Finding[]> {
   const findings = await checkOwnerAccount(input);
-  if (!authorMayPublish(input.record, input.authorId)) {
+  if (!mayActForOwner(input.record, input.authorId)) {
     const message = `account ${input.authorId} may not publish for ${input.owner}`;
     findings.push(finding("AUTHOR_NOT_ALLOWED", message, { path: `accounts/${input.owner}` }));
   }

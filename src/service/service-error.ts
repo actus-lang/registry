@@ -26,6 +26,11 @@ export const SERVICE_ERROR_CODES = [
   "AUTO_MERGE_FAILED",
   "INTERNAL",
   "LOGIN_NOT_CONFIGURED",
+  "NOT_A_PERSON",
+  "VERSION_NOT_FOUND",
+  "NOT_OWNER",
+  "ALREADY_YANKED",
+  "NOT_YANKED",
 ] as const;
 
 export type ServiceErrorCode = (typeof SERVICE_ERROR_CODES)[number];

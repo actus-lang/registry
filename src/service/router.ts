@@ -6,6 +6,7 @@ import type { RequestContext } from "./request-context.js";
 import { ServiceError } from "./service-error.js";
 import { createSession, revokeSession } from "./session/index.js";
 import { publicationStatus } from "./status/index.js";
+import { yank } from "./yank/index.js";
 
 const STATUS_PATH = /^\/v1\/publications\/([^/]+)$/;
 
@@ -37,6 +38,10 @@ async function route(request: Request, env: Env, dependencies: ServiceDependenci
   if (pathname === "/v1/publications") {
     if (method !== "POST") throw methodNotAllowed("POST");
     return publish(request, env, dependencies, context);
+  }
+  if (pathname === "/v1/yanks") {
+    if (method !== "POST") throw methodNotAllowed("POST");
+    return yank(request, env, dependencies, context);
   }
   const status = STATUS_PATH.exec(pathname);
   if (status?.[1] !== undefined) {

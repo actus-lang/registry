@@ -65,7 +65,10 @@ async function putTreeFile(store: Store, name: string, key: string, bytes: Uint8
 }
 
 function filePaths(plan: UploadPlan): string[] {
-  const paths = plan.publications.flatMap((publication) => [publication.indexPath, publication.ownersPath]);
+  const paths = [
+    ...plan.publications.flatMap((publication) => [publication.indexPath, publication.ownersPath]),
+    ...plan.yanks.map((yank) => yank.indexPath),
+  ];
   return [...new Set(paths)].sort();
 }
 
@@ -75,6 +78,9 @@ function filePaths(plan: UploadPlan): string[] {
  * every archive first (an archive that exists is accepted only with the same bytes), then the
  * index and names files of the plan and `config.json`, so an index never names a missing
  * archive. It throws on the first failure; running it again after a failure is safe.
+ *
+ * A yank (ADR-0145 [Y4]) has no archive: the plan only names its index file, which is written like
+ * the index file of a publication, so the stores answer the new `yanked` value.
  *
  * The archive key is `archiveKey(config.dl, publication, baseUrl)`: the `dl` template with the
  * publication filled in, and its path below the registry's base URL (or the URL's own path), the

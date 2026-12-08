@@ -25,10 +25,18 @@ function findingRow(item: Finding): string {
   return `| \`${item.code}\` | ${markdownText(where)} | ${markdownText(item.message)} |`;
 }
 
+/** The job summary of a yank: the same verdict and table, under the words of a yank (ADR-0145 [Y3]). */
+function summarizeYank(report: VerifyReport, publication: string): string {
+  if (report.passed) return `## Yank check passed${publication}\n\nNo finding.\n`;
+  const rows = report.findings.map(findingRow);
+  return [`## Yank check failed${publication}`, "", "| Code | File | Finding |", "| --- | --- | --- |", ...rows, ""].join("\n");
+}
+
 /** The job summary of a report: a verdict line, and a table of findings when there are any. */
 function summarize(report: VerifyReport): string {
   if (report.kind === "maintenance") return `## ${MAINTENANCE_SENTENCE}\n`;
   const publication = report.publication === undefined ? "" : ` for ${markdownText(`${report.publication.package} ${report.publication.version}`)}`;
+  if (report.kind === "yank") return summarizeYank(report, publication);
   if (report.passed) return `## Publication check passed${publication}\n\nNo finding.\n`;
   const rows = report.findings.map(findingRow);
   return [`## Publication check failed${publication}`, "", "| Code | File | Finding |", "| --- | --- | --- |", ...rows, ""].join("\n");

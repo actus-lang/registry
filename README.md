@@ -30,12 +30,13 @@ src/
   github/       the GitHubDirectory interface, HttpGitHubDirectory (REST API) and an in-memory fake
   stores/       the Store interface, DirectoryStore, S3Store (aws4fetch) and stores.json ([O14])
   rebuild/      ProcessRebuilder: git clone at the commit, then the pinned `actus publish --package`
-  upload/       planUpload (new index lines between two trees) and runUpload (archives, then index files)
+  upload/       planUpload (new index lines, and yanks, between two trees) and runUpload (archives, then index files)
+  catalog/      buildCatalog: search.json from index/ and provenance/ alone (ADR-0144 [S3])
   copy/         copyArchives: fill a store from another, checking each sha256
   verify/       the whole verify decision, the Rebuilder interface and a fake
   actions/      the logic and the entry point of each action; runtime/ reads inputs and the event,
                 reads a checkout into a FileTree, writes the summary and the outputs
-actions/        action.yml of verify, rebuild, upload and copy, and their committed dist/index.mjs
+actions/        action.yml of verify, rebuild, upload, catalog and copy, and their committed dist/index.mjs
 docs/           operations.md and registry-index/ (templates for actus-lang/registry-index)
 test/           mirrors src/
 ```
@@ -74,7 +75,7 @@ never checks out the repository of someone who may not publish.
 
 ## The actions
 
-The index repository calls four actions of this repository (and package repositories call a fifth, `actions/publish`, to publish from GitHub Actions: [docs/publish-from-github-actions.md](docs/publish-from-github-actions.md)), by commit id. Each is a Node 24
+The index repository calls five actions of this repository (and package repositories call a fifth, `actions/publish`, to publish from GitHub Actions: [docs/publish-from-github-actions.md](docs/publish-from-github-actions.md)), by commit id. Each is a Node 24
 action with no `@actions/*` package: `src/actions/runtime/` reads the `INPUT_*` variables, the
 event file, writes the job summary and the outputs. The logic of each action is a function that
 tests call with temporary directories and fakes. `main.ts` only connects the environment to it.
@@ -84,6 +85,7 @@ tests call with temporary directories and fakes. `main.ts` only connects the env
 | `actions/verify` | `pull_request`, `merge_group` | none, `contents: read` | `verifyPublication` over the base and head checkouts. Author id from the event; in the merge queue from the API, for the pull request numbered in the queue branch. Summary table of findings, exit 1 on any finding. |
 | `actions/rebuild` | `push` to main, job `rebuild` | none, `contents: read` | `planUpload(before, after)`, then rebuilds each new version from its provenance commit. The rebuilt index line must equal the merged line and the archive must have its `sha256`. Archives go to `<out>/<archive key>`. |
 | `actions/upload` | `push` to main, job `upload` | store keys, environment `registry-storage` | `runUpload` over the archives of the rebuild job. It runs no git, no `actus` and no child process; a test checks that its bundle has none. |
+| `actions/catalog` | `push` to main, a step of job `upload`, after the upload step | store keys, environment `registry-storage` | `buildCatalog` over the merged index (`index/` and `provenance/` only; no archive is read) and writes `search.json` to every store, beside `config.json` (ADR-0144 [S2], [S3]). It runs after a yank too, which uploads no archive. A test checks that its bundle has no rebuild, no GitHub client and no child process. |
 | `actions/copy` | `workflow_dispatch` | store keys, environment `registry-storage` | `copyArchives` from one store of `stores.json` to another. Exit 1 if any archive failed. |
 
 Inputs and outputs are in each `action.yml`. A step that builds someone else's package gets a
@@ -96,6 +98,15 @@ action never reach `actus publish`, which runs the tests of the package.
   `provenance/`. There is no publication, so `verify` passes with no finding and says so in the
   summary. The output `kind` is `maintenance`. A maintainer reviews it before the merge; the
   repository rules enforce that, not `verify`. An empty change is maintenance too.
+- **Yank**: it changes `yanked` of one line of one file `index/<owner>/<name>` and nothing else
+  (ADR-0145 [Y3]): the line is equal before and after in every key except `yanked`, the file keeps
+  its number of lines, and no other file changes. `kind` is `yank`. It passes when the publisher
+  (the author, or the `Publisher:` line of a pull request of the App) is the owner account of the
+  package (the id in `accounts/<owner>`); a workflow publisher is `YANK_NOT_A_PERSON`, another
+  account is `AUTHOR_NOT_ALLOWED`. It builds nothing. A pull request that changes `yanked`
+  together with another key, another line or another file is refused with `YANK_NOT_ALONE`.
+  (A pull request that appends a line and also changes `yanked` of an old line is not a yank:
+  it is a publication that changed an existing line, `INDEX_BASE_CHANGED`.)
 - **Publication**: it changes those directories and nothing else. The rules above apply, and
   `kind` is `publication`.
 - **Mixed**: it changes those directories and also anything else, such as a workflow or the
@@ -162,7 +173,7 @@ Node 24 or later and npm.
 ```sh
 npm ci
 npm run check   # tsc --noEmit, vitest run, eslint
-npm run bundle  # the four action bundles; commit the result
+npm run bundle  # the action bundles; commit the result
 ```
 
 Each of the three also runs alone: `npm run build`, `npm run test`,

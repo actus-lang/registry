@@ -87,3 +87,13 @@ export function githubFor(version: string): MemoryGitHubDirectory {
 }
 
 export { treeOf };
+
+/** The base and head of a pull request that sets `yanked` of work/wire 1.0.0 (of two published versions) to `yanked`. */
+export function yankPullRequest(yanked = true): { base: Files; head: Files } {
+  const { head: base } = secondVersion();
+  const head: Files = {
+    ...base,
+    [`index/${FULL_NAME}`]: `${indexLineText("1.0.0", { yanked })}\n${indexLineText("1.1.0")}\n`,
+  };
+  return { base, head };
+}

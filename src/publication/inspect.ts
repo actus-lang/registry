@@ -8,6 +8,7 @@ import { checkIndexAppend } from "./index-append.js";
 import { checkOwnersAppend } from "./owners-append.js";
 import { classifyPath } from "./paths.js";
 import { checkProvenanceFile } from "./provenance-file.js";
+import { type YankChange, inspectYank, isYankPullRequest } from "./yank-change.js";
 import { checkRecordFile } from "./record-file.js";
 import type { FileTree } from "./tree.js";
 
@@ -26,9 +27,10 @@ export interface Publication {
 
 /**
  * What a pull request is, by the paths it changes: a `publication` changes at least one path
- * under the record directories; a `maintenance` change touches none of them.
+ * under the record directories; a `maintenance` change touches none of them; a `yank` changes the
+ * `yanked` value of an existing index line (ADR-0145 [Y3]).
  */
-export type PullRequestKind = "publication" | "maintenance";
+export type PullRequestKind = "publication" | "maintenance" | "yank";
 
 export interface Inspection {
   readonly kind: PullRequestKind;
@@ -36,6 +38,8 @@ export interface Inspection {
   readonly findings: readonly Finding[];
   /** Present only when there are no findings. */
   readonly publication?: Publication;
+  /** Present only for the kind `yank`, when there are no findings. */
+  readonly yank?: YankChange;
 }
 
 function touchedIndexFiles(changes: TreeChanges): string[] {
@@ -109,6 +113,7 @@ function changesRecords(changes: TreeChanges): boolean {
 export function inspectPublication(base: FileTree, head: FileTree): Inspection {
   const changes = diffTrees(base, head);
   if (!changesRecords(changes)) return { kind: "maintenance", findings: [] };
+  if (isYankPullRequest(base, head, changes)) return { kind: "yank", ...inspectYank(base, head, changes) };
   const findings = checkChangedPaths(changes);
   const indexFiles = touchedIndexFiles(changes);
   if (indexFiles.length !== 1) {

@@ -271,6 +271,34 @@ function parseIndexFile(bytes, packageName) {
   return parsed(lines);
 }
 
+// src/index/yanked.ts
+function readFields(raw) {
+  let json;
+  try {
+    json = JSON.parse(raw);
+  } catch {
+    return void 0;
+  }
+  return typeof json === "object" && json !== null && !Array.isArray(json) ? json : void 0;
+}
+function isYanked(fields) {
+  return fields["yanked"] === true;
+}
+function withoutYanked(fields) {
+  return JSON.stringify(Object.entries(fields).filter(([key]) => key !== "yanked"));
+}
+function differsOnlyInYanked(before, after) {
+  const left = readFields(before);
+  const right = readFields(after);
+  if (left === void 0 || right === void 0) return false;
+  return withoutYanked(left) === withoutYanked(right) && isYanked(left) !== isYanked(right);
+}
+function changesYanked(before, after) {
+  const left = readFields(before);
+  const right = readFields(after);
+  return left !== void 0 && right !== void 0 && isYanked(left) !== isYanked(right);
+}
+
 // src/index/owners.ts
 function parseOwnersFile(bytes) {
   const text = decodeUtf8(bytes);
@@ -352,13 +380,13 @@ async function checkOwnerAccount(input) {
   }
   return findings;
 }
-function authorMayPublish(record, authorId) {
+function mayActForOwner(record, authorId) {
   if (record.kind === "user") return authorId === record.id;
   return record.publishers?.includes(authorId) ?? false;
 }
 async function checkIdentity(input) {
   const findings = await checkOwnerAccount(input);
-  if (!authorMayPublish(input.record, input.authorId)) {
+  if (!mayActForOwner(input.record, input.authorId)) {
     const message = `account ${input.authorId} may not publish for ${input.owner}`;
     findings.push(finding("AUTHOR_NOT_ALLOWED", message, { path: `accounts/${input.owner}` }));
   }
@@ -669,6 +697,74 @@ function checkProvenanceFile(input) {
   return { findings: [], provenance: provenance.value };
 }
 
+// src/publication/yank-change.ts
+function linesOf(bytes) {
+  if (bytes === void 0) return void 0;
+  return decodeUtf8(bytes)?.split("\n");
+}
+function differingPositions(before, after) {
+  const length = Math.min(before.length, after.length);
+  return Array.from({ length }, (_unused, position) => position).filter((position) => before[position] !== after[position]);
+}
+function yankPaths(base, head, changes) {
+  return changes.modified.filter((path) => {
+    if (classifyPath(path).kind !== "registry" || !path.startsWith("index/")) return false;
+    const before = linesOf(base.get(path)) ?? [];
+    const after = linesOf(head.get(path)) ?? [];
+    if (before.length !== after.length) return false;
+    return differingPositions(before, after).some((position) => changesYanked(before[position] ?? "", after[position] ?? ""));
+  });
+}
+function isYankPullRequest(base, head, changes) {
+  return yankPaths(base, head, changes).length > 0;
+}
+function notAlone(message, path) {
+  return finding("YANK_NOT_ALONE", message, { path });
+}
+function otherChanges(changes, indexPath) {
+  const all = [...changes.added, ...changes.modified, ...changes.deleted].filter((path) => path !== indexPath);
+  return all.sort().map((path) => notAlone(`${path} is changed together with the yank of ${indexPath}; a yank changes one line and nothing else`, path));
+}
+function checkLines(path, before, after) {
+  const positions = differingPositions(before, after);
+  if (positions.length !== 1) return [notAlone(`${path}: ${positions.length} lines change; a yank changes one line`, path)];
+  const [position = 0] = positions;
+  if (!differsOnlyInYanked(before[position] ?? "", after[position] ?? "")) {
+    return [notAlone(`${path}: line ${position + 1} changes more than yanked`, path)];
+  }
+  return [];
+}
+function readAccount(base, owner) {
+  const path = `accounts/${owner}`;
+  const bytes = base.get(path);
+  if (bytes === void 0) return { findings: [finding("ACCOUNT_RECORD_MISSING", `${path} does not exist; only the owner account may yank`, { path })] };
+  const record = parseAccountRecord(bytes);
+  if (!record.ok) return { findings: [finding("ACCOUNT_RECORD_INVALID", `${path} ${record.message}`, { path })] };
+  return { findings: [], account: record.value };
+}
+function inspectYank(base, head, changes) {
+  const paths = yankPaths(base, head, changes);
+  const [indexPath = ""] = paths;
+  const [, owner = "", packageName = ""] = indexPath.split("/");
+  const before = linesOf(base.get(indexPath)) ?? [];
+  const after = linesOf(head.get(indexPath)) ?? [];
+  const findings = [...otherChanges(changes, indexPath), ...checkLines(indexPath, before, after)];
+  if (paths.length > 1) findings.push(notAlone(`${paths.length} index files change yanked; a yank changes one file`, indexPath));
+  const changed = after[differingPositions(before, after)[0] ?? 0] ?? "";
+  const line = parseIndexLine(changed);
+  if (findings.length === 0 && !line.ok) findings.push(finding("INDEX_LINE_INVALID", `${indexPath}: the changed line ${line.message}`, { path: indexPath }));
+  const account = readAccount(base, owner);
+  findings.push(...account.findings);
+  if (findings.length > 0 || !line.ok || account.account === void 0) return { findings };
+  return yankOf(line.value, owner, packageName, indexPath, account.account);
+}
+function yankOf(line, owner, packageName, indexPath, account) {
+  if (line.name !== `${owner}/${packageName}`) {
+    return { findings: [finding("INDEX_NAME_MISMATCH", `${indexPath}: the changed line names ${line.name}, not ${owner}/${packageName}`, { path: indexPath })] };
+  }
+  return { findings: [], yank: { owner, packageName, version: line.version, yanked: line.yanked, account } };
+}
+
 // src/publication/record-file.ts
 function existingRecord(input, base) {
   const { path, head, parse, codes } = input;
@@ -755,6 +851,7 @@ function changesRecords(changes) {
 function inspectPublication(base, head) {
   const changes = diffTrees(base, head);
   if (!changesRecords(changes)) return { kind: "maintenance", findings: [] };
+  if (isYankPullRequest(base, head, changes)) return { kind: "yank", ...inspectYank(base, head, changes) };
   const findings = checkChangedPaths(changes);
   const indexFiles = touchedIndexFiles(changes);
   if (indexFiles.length !== 1) {
@@ -1243,9 +1340,36 @@ async function publisherFindings(input, publication) {
   if (line.kind === "github") return checkIdentity({ owner, record: account, authorId: line.accountId, github: input.github });
   return checkWorkflowPublisher({ owner, record: account, binding, repositoryId: line.repositoryId, github: input.github });
 }
+async function yankFindings(input, owner, account) {
+  let publisherId = input.authorId;
+  if (isRegistryAppAuthor(input.author, input.registryAppLogin)) {
+    const line = parsePublisherLine(input.author?.body ?? "");
+    if (line === void 0) {
+      const message = "the pull request is the registry App's, but its body does not end with Publisher: github:<id>";
+      return [finding("PUBLISHER_LINE_INVALID", message)];
+    }
+    if (line.kind === "github-workflow") {
+      return [finding("YANK_NOT_A_PERSON", "a yank is the decision of a person; a workflow cannot yank", { path: `accounts/${owner}` })];
+    }
+    publisherId = line.accountId;
+  }
+  const findings = await checkOwnerAccount({ owner, record: account, authorId: publisherId, github: input.github });
+  if (!mayActForOwner(account, publisherId)) {
+    const message = `account ${publisherId} may not yank for ${owner}: it is not the owner account, nor a publisher the organization lists`;
+    findings.push(finding("AUTHOR_NOT_ALLOWED", message, { path: `accounts/${owner}` }));
+  }
+  return findings;
+}
+async function verifyYank(input, yank, trees) {
+  if (yank === void 0) return { kind: "yank", passed: false, findings: trees };
+  const findings = await yankFindings(input, yank.owner, yank.account);
+  const publication = { package: `${yank.owner}/${yank.packageName}`, version: yank.version };
+  return { kind: "yank", passed: findings.length === 0, findings, publication };
+}
 async function verifyPublication(input) {
   const inspection = inspectPublication(input.base, input.head);
   if (inspection.kind === "maintenance") return report([], void 0, "maintenance");
+  if (inspection.kind === "yank") return verifyYank(input, inspection.yank, inspection.findings);
   const publication = inspection.publication;
   if (publication === void 0) return report(inspection.findings);
   const { owner, packageName, version, account, binding, provenance } = publication;
@@ -1261,10 +1385,19 @@ function findingRow(item) {
   const where = item.path === void 0 ? "" : item.path;
   return `| \`${item.code}\` | ${markdownText(where)} | ${markdownText(item.message)} |`;
 }
+function summarizeYank(report2, publication) {
+  if (report2.passed) return `## Yank check passed${publication}
+
+No finding.
+`;
+  const rows = report2.findings.map(findingRow);
+  return [`## Yank check failed${publication}`, "", "| Code | File | Finding |", "| --- | --- | --- |", ...rows, ""].join("\n");
+}
 function summarize(report2) {
   if (report2.kind === "maintenance") return `## ${MAINTENANCE_SENTENCE}
 `;
   const publication = report2.publication === void 0 ? "" : ` for ${markdownText(`${report2.publication.package} ${report2.publication.version}`)}`;
+  if (report2.kind === "yank") return summarizeYank(report2, publication);
   if (report2.passed) return `## Publication check passed${publication}
 
 No finding.
